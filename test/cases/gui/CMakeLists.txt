@@ -101,6 +101,52 @@ set_tests_properties(gui.host gui.frame_clock gui.state gui.resilience gui.reloa
   PROPERTIES FAIL_REGULAR_EXPRESSION
     "gui: assertion failed|gui: expected [0-9]+ frames|gui: the script never finished")
 
+
+# --- the framework layer -------------------------------------------------------------------------
+#
+# The same host, a different binding: `core.cpp` keeps a retained tree and takes *operations*
+# (`ui.apply(bytes)`) instead of property calls, lays it out, returns a display list and answers hit
+# tests. `framework.js` is the reconciler an application author writes against - vnodes, a diff, a
+# root that owns the frame - and `demo.js` is the application. What the four cases below assert is
+# that the shape holds together: mount, incremental update, events, and the protocol's own errors.
+add_executable(gui_app main.cpp core.cpp)
+target_compile_features(gui_app PRIVATE cxx_std_20)
+target_link_libraries(gui_app PRIVATE
+  unofficial::node::node
+  yoga::yogacore
+  $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
+  Threads::Threads)
+
+add_test(NAME framework.mount COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/mount.js" 1)
+set_tests_properties(framework.mount PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: framework mounted [0-9]+ nodes with [0-9]+ ops in one crossing"
+  TIMEOUT 180
+  LABELS "smoke")
+
+add_test(NAME framework.update COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/update.js" 1)
+set_tests_properties(framework.update PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: framework update [0-9]+ ops against [0-9]+ for the mount"
+  TIMEOUT 180
+  LABELS "smoke")
+
+add_test(NAME framework.events COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/events.js" 1)
+set_tests_properties(framework.events PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: framework events hit, capture-before-bubble, and a miss changed nothing"
+  TIMEOUT 180
+  LABELS "smoke")
+
+add_test(NAME framework.protocol COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/protocol.js" 1)
+set_tests_properties(framework.protocol PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: framework protocol rejected 3 malformed frames"
+  TIMEOUT 180
+  LABELS "smoke")
+
+set_tests_properties(framework.mount framework.update framework.events framework.protocol
+  PROPERTIES FAIL_REGULAR_EXPRESSION
+    "gui: assertion failed|gui: expected [0-9]+ frames|gui: the script never finished")
+
+node_test_runtime_libs(gui_app)
+
 # Its DLLs live next to the library, not next to this executable (Windows shared only).
 node_test_runtime_libs(gui_host)
 

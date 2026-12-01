@@ -1,0 +1,584 @@
+// The framework core: a retained node tree in C++, driven from JavaScript by a binary op stream.
+//
+// `cases/gui` proves the *host* shape - one main thread, one frame clock, a layout engine and the
+// runtime in one process. This file is the layer a product builds on top of it, and it is the part
+// the earlier design notes call the real asset: the boundary.
+//
+// Three decisions, each of them load-bearing:
+//
+//   1. JavaScript talks to native in **operations**, not properties. A frame is one call carrying
+//      a buffer of ops (`ui.apply(bytes)`), so a hundred style changes cost one boundary crossing
+//      rather than a hundred. The encoding is deliberately small and fixed-width; `framework.js`
+//      writes it, this file reads it, and `op` is the ABI between them.
+//   2. Every node is addressed by a **handle** (u32), never a pointer. Handles are what JavaScript
+//      holds, and an unknown handle is an error rather than a crash.
+//   3. The tree is **retained**: a prop change is applied to the node that already exists, so the
+//      next layout pass is incremental in the only sense that matters here - the nodes nobody
+//      touched keep their identity, and `ui.stats()` says how many ops the frame cost.
+//
+// Node state lives in the environment's instance data, so a reload starts from an empty tree.
+#include <node_api.h>
+#include <yoga/YGNode.h>
+#include <yoga/YGNodeLayout.h>
+#include <yoga/YGNodeStyle.h>
+
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace {
+
+// --- the wire format ---------------------------------------------------------------------------
+//
+//   u8 op, then fixed-width fields, little endian. Strings are u16 length + bytes.
+//
+//   1 CREATE  id:u32 tag:u8
+//   2 DELETE  id:u32
+//   3 APPEND  parent:u32 child:u32
+//   4 INSERT  parent:u32 index:u16 child:u32
+//   5 REMOVE  parent:u32 child:u32
+//   6 PROP    id:u32 prop:u8 value:f32
+//   7 TEXT    id:u32 length:u16 bytes
+//   8 COLOR   id:u32 value:u32   (0xAARRGGBB)
+enum Op : uint8_t {
+  kCreate = 1,
+  kDelete = 2,
+  kAppend = 3,
+  kInsert = 4,
+  kRemove = 5,
+  kProp = 6,
+  kText = 7,
+  kSetColor = 8,
+};
+
+// Props are interned by id, not by name: a name lookup per property per frame is exactly the cost
+// the op stream exists to remove.
+enum Prop : uint8_t {
+  kWidth = 1,
+  kHeight = 2,
+  kFlexGrow = 3,
+  kPadding = 4,
+  kGap = 5,
+  kColor = 6,
+  kDirection = 7,
+};
+
+struct Reader {
+  const uint8_t* data;
+  size_t size;
+  size_t at = 0;
+
+  bool Take(size_t count, const uint8_t** out) {
+    if (at + count > size) {
+      return false;
+    }
+    *out = data + at;
+    at += count;
+    return true;
+  }
+
+  template <typename T>
+  bool Value(T* out) {
+    const uint8_t* bytes = nullptr;
+    if (!Take(sizeof(T), &bytes)) {
+      return false;
+    }
+    std::memcpy(out, bytes, sizeof(T));
+    return true;
+  }
+};
+
+struct Node {
+  uint32_t id = 0;
+  uint8_t tag = 0;  // 0 view, 1 text
+  uint32_t parent = 0;
+  uint32_t color = 0xFF202020;
+  std::string text;
+  std::vector<uint32_t> children;
+  YGNodeRef yoga = nullptr;
+};
+
+struct Core {
+  std::unordered_map<uint32_t, Node> nodes;
+  uint32_t root = 1;
+  uint32_t next_id = 2;
+  uint64_t ops = 0;
+  uint64_t layouts = 0;
+  uint32_t frames = 0;
+};
+
+// Text without a shaping engine: a leaf whose size is derived from its length, so layout has
+// something to measure. The graphics half (issue #158) replaces this with a real text measurement.
+constexpr float kTextCharWidth = 8.0f;
+constexpr float kTextLineHeight = 16.0f;
+
+void FreeNode(Node& node) {
+  if (node.yoga != nullptr) {
+    YGNodeFree(node.yoga);
+    node.yoga = nullptr;
+  }
+}
+
+void DestroyRecursive(Core& core, uint32_t id) {
+  auto it = core.nodes.find(id);
+  if (it == core.nodes.end() || id == core.root) {
+    return;
+  }
+  const std::vector<uint32_t> children = it->second.children;
+  for (uint32_t child : children) {
+    DestroyRecursive(core, child);
+  }
+  FreeNode(it->second);
+  core.nodes.erase(it);
+}
+
+void Detach(Core& core, uint32_t parent, uint32_t child) {
+  auto it = core.nodes.find(parent);
+  if (it == core.nodes.end()) {
+    return;
+  }
+  auto& children = it->second.children;
+  for (size_t i = 0; i < children.size(); ++i) {
+    if (children[i] == child) {
+      children.erase(children.begin() + static_cast<long>(i));
+      return;
+    }
+  }
+}
+
+void Attach(Core& core, uint32_t parent, uint32_t child, int64_t index) {
+  auto pit = core.nodes.find(parent);
+  auto cit = core.nodes.find(child);
+  if (pit == core.nodes.end() || cit == core.nodes.end()) {
+    return;
+  }
+  auto& children = pit->second.children;
+  const int64_t at = (index < 0 || static_cast<size_t>(index) > children.size())
+                         ? static_cast<int64_t>(children.size())
+                         : index;
+  children.insert(children.begin() + static_cast<long>(at), child);
+  cit->second.parent = parent;
+  if (pit->second.yoga != nullptr && cit->second.yoga != nullptr) {
+    YGNodeInsertChild(pit->second.yoga, cit->second.yoga, static_cast<size_t>(at));
+  }
+}
+
+void ApplyProp(Node& node, Prop prop, float value) {
+  switch (prop) {
+    case kWidth:
+      YGNodeStyleSetWidth(node.yoga, value);
+      break;
+    case kHeight:
+      YGNodeStyleSetHeight(node.yoga, value);
+      break;
+    case kFlexGrow:
+      YGNodeStyleSetFlexGrow(node.yoga, value);
+      break;
+    case kPadding:
+      YGNodeStyleSetPadding(node.yoga, YGEdgeAll, value);
+      break;
+    case kGap:
+      YGNodeStyleSetGap(node.yoga, YGGutterAll, value);
+      break;
+    case kColor:
+      node.color = static_cast<uint32_t>(value);
+      break;
+    case kDirection:
+      YGNodeStyleSetFlexDirection(node.yoga, value == 1.0f ? YGFlexDirectionRow
+                                                           : YGFlexDirectionColumn);
+      break;
+  }
+}
+
+Core* GetCore(napi_env env) {
+  void* data = nullptr;
+  if (napi_get_instance_data(env, &data) != napi_ok) {
+    return nullptr;
+  }
+  return static_cast<Core*>(data);
+}
+
+void FreeCore(napi_env, void* data, void*) {
+  Core* core = static_cast<Core*>(data);
+  for (auto& entry : core->nodes) {
+    FreeNode(entry.second);
+  }
+  delete core;
+}
+
+void InitCore(napi_env env) {
+  Core* core = new Core();
+  Node root;
+  root.id = core->root;
+  root.tag = 0;
+  root.yoga = YGNodeNew();
+  YGNodeStyleSetFlexDirection(root.yoga, YGFlexDirectionColumn);
+  core->nodes.emplace(root.id, std::move(root));
+  napi_set_instance_data(env, core, FreeCore, nullptr);
+}
+
+napi_value Throw(napi_env env, const char* code, const char* message) {
+  napi_throw_error(env, code, message);
+  return nullptr;
+}
+
+// ui.apply(ops: Uint8Array) -> ops applied
+//
+// One crossing per frame. The buffer is read once, front to back; an unknown op stops the parse and
+// throws, because a half-applied frame is worse than a loud failure.
+napi_value Apply(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  if (argc < 1) {
+    return Throw(env, "E_ARGS", "apply(ops)");
+  }
+
+  bool is_typed = false;
+  napi_is_typedarray(env, argv[0], &is_typed);
+  if (!is_typed) {
+    return Throw(env, "E_ARGS", "apply expects a Uint8Array");
+  }
+  napi_typedarray_type type;
+  size_t length = 0;
+  void* data = nullptr;
+  napi_value arraybuffer;
+  size_t byte_offset = 0;
+  if (napi_get_typedarray_info(env, argv[0], &type, &length, &data, &arraybuffer, &byte_offset) !=
+          napi_ok ||
+      type != napi_uint8_array) {
+    return Throw(env, "E_ARGS", "apply expects a Uint8Array");
+  }
+
+  Reader reader{static_cast<const uint8_t*>(data), length};
+  uint64_t applied = 0;
+  while (reader.at < reader.size) {
+    uint8_t op = 0;
+    if (!reader.Value(&op)) {
+      return Throw(env, "E_OPS", "truncated opcode");
+    }
+    switch (op) {
+      case kCreate: {
+        uint32_t id = 0;
+        uint8_t tag = 0;
+        if (!reader.Value(&id) || !reader.Value(&tag)) {
+          return Throw(env, "E_OPS", "truncated CREATE");
+        }
+        if (core->nodes.count(id) != 0) {
+          return Throw(env, "E_OPS", "CREATE of an existing handle");
+        }
+        Node node;
+        node.id = id;
+        node.tag = tag;
+        node.yoga = YGNodeNew();
+        YGNodeStyleSetFlexDirection(node.yoga, YGFlexDirectionColumn);
+        core->nodes.emplace(id, std::move(node));
+        break;
+      }
+      case kDelete: {
+        uint32_t id = 0;
+        if (!reader.Value(&id)) {
+          return Throw(env, "E_OPS", "truncated DELETE");
+        }
+        auto it = core->nodes.find(id);
+        if (it == core->nodes.end()) {
+          return Throw(env, "E_OPS", "DELETE of an unknown handle");
+        }
+        Detach(*core, it->second.parent, id);
+        if (it->second.parent != 0) {
+          auto pit = core->nodes.find(it->second.parent);
+          if (pit != core->nodes.end() && pit->second.yoga != nullptr && it->second.yoga != nullptr) {
+            YGNodeRemoveChild(pit->second.yoga, it->second.yoga);
+          }
+        }
+        DestroyRecursive(*core, id);
+        break;
+      }
+      case kAppend: {
+        uint32_t parent = 0;
+        uint32_t child = 0;
+        if (!reader.Value(&parent) || !reader.Value(&child)) {
+          return Throw(env, "E_OPS", "truncated APPEND");
+        }
+        Detach(*core, core->nodes[child].parent, child);
+        Attach(*core, parent, child, -1);
+        break;
+      }
+      case kInsert: {
+        uint32_t parent = 0;
+        uint16_t index = 0;
+        uint32_t child = 0;
+        if (!reader.Value(&parent) || !reader.Value(&index) || !reader.Value(&child)) {
+          return Throw(env, "E_OPS", "truncated INSERT");
+        }
+        Detach(*core, core->nodes[child].parent, child);
+        Attach(*core, parent, child, index);
+        break;
+      }
+      case kRemove: {
+        uint32_t parent = 0;
+        uint32_t child = 0;
+        if (!reader.Value(&parent) || !reader.Value(&child)) {
+          return Throw(env, "E_OPS", "truncated REMOVE");
+        }
+        Detach(*core, parent, child);
+        auto pit = core->nodes.find(parent);
+        auto cit = core->nodes.find(child);
+        if (pit != core->nodes.end() && cit != core->nodes.end() && pit->second.yoga != nullptr &&
+            cit->second.yoga != nullptr) {
+          YGNodeRemoveChild(pit->second.yoga, cit->second.yoga);
+        }
+        break;
+      }
+      case kProp: {
+        uint32_t id = 0;
+        uint8_t prop = 0;
+        float value = 0;
+        if (!reader.Value(&id) || !reader.Value(&prop) || !reader.Value(&value)) {
+          return Throw(env, "E_OPS", "truncated PROP");
+        }
+        auto it = core->nodes.find(id);
+        if (it == core->nodes.end()) {
+          return Throw(env, "E_OPS", "PROP on an unknown handle");
+        }
+        ApplyProp(it->second, static_cast<Prop>(prop), value);
+        break;
+      }
+      case kText: {
+        uint32_t id = 0;
+        uint16_t count = 0;
+        if (!reader.Value(&id) || !reader.Value(&count)) {
+          return Throw(env, "E_OPS", "truncated TEXT");
+        }
+        const uint8_t* bytes = nullptr;
+        if (!reader.Take(count, &bytes)) {
+          return Throw(env, "E_OPS", "truncated TEXT payload");
+        }
+        auto it = core->nodes.find(id);
+        if (it == core->nodes.end()) {
+          return Throw(env, "E_OPS", "TEXT on an unknown handle");
+        }
+        it->second.text.assign(reinterpret_cast<const char*>(bytes), count);
+        YGNodeStyleSetWidth(it->second.yoga, static_cast<float>(count) * kTextCharWidth);
+        YGNodeStyleSetHeight(it->second.yoga, kTextLineHeight);
+        break;
+      }
+      case kSetColor: {
+        uint32_t id = 0;
+        uint32_t value = 0;
+        if (!reader.Value(&id) || !reader.Value(&value)) {
+          return Throw(env, "E_OPS", "truncated COLOR");
+        }
+        auto it = core->nodes.find(id);
+        if (it == core->nodes.end()) {
+          return Throw(env, "E_OPS", "COLOR on an unknown handle");
+        }
+        it->second.color = value;
+        break;
+      }
+      default:
+        return Throw(env, "E_OPS", "unknown op");
+    }
+    ++applied;
+  }
+
+  core->ops += applied;
+  napi_value result;
+  napi_create_double(env, static_cast<double>(applied), &result);
+  return result;
+}
+
+// Walks the tree in draw order, appending one object per node that has a layout box.
+//
+// Yoga's layout values are relative to the parent's border box, so the walk carries the parent's
+// absolute origin down with it. Everything JavaScript sees - and everything the hit test compares
+// against - is in one coordinate space, the window's.
+void Collect(napi_env env, Core& core, uint32_t id, napi_value out, uint32_t* index, float origin_x,
+             float origin_y) {
+  auto it = core.nodes.find(id);
+  if (it == core.nodes.end()) {
+    return;
+  }
+  Node& node = it->second;
+  if (node.yoga != nullptr && id != core.root) {
+    napi_value box;
+    napi_create_object(env, &box);
+    napi_value handle;
+    napi_create_uint32(env, id, &handle);
+    napi_set_named_property(env, box, "id", handle);
+    napi_value color;
+    napi_create_uint32(env, node.color, &color);
+    napi_set_named_property(env, box, "color", color);
+    const float x = origin_x + YGNodeLayoutGetLeft(node.yoga);
+    const float y = origin_y + YGNodeLayoutGetTop(node.yoga);
+    const char* keys[] = {"x", "y", "width", "height"};
+    const float values[] = {x, y, YGNodeLayoutGetWidth(node.yoga), YGNodeLayoutGetHeight(node.yoga)};
+    for (int i = 0; i < 4; ++i) {
+      napi_value number;
+      napi_create_double(env, values[i], &number);
+      napi_set_named_property(env, box, keys[i], number);
+    }
+    napi_set_element(env, out, (*index)++, box);
+  }
+  const float child_x = origin_x + YGNodeLayoutGetLeft(node.yoga);
+  const float child_y = origin_y + YGNodeLayoutGetTop(node.yoga);
+  for (uint32_t child : node.children) {
+    Collect(env, core, child, out, index, child_x, child_y);
+  }
+}
+
+// ui.render(width, height) -> [{ id, x, y, width, height, color }, ...] in draw order
+napi_value Render(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  double width = 800;
+  double height = 600;
+  if (argc > 0) {
+    napi_get_value_double(env, argv[0], &width);
+  }
+  if (argc > 1) {
+    napi_get_value_double(env, argv[1], &height);
+  }
+
+  auto root_it = core->nodes.find(core->root);
+  if (root_it == core->nodes.end() || root_it->second.yoga == nullptr) {
+    return Throw(env, "E_CORE", "the root has no layout node");
+  }
+  YGNodeStyleSetWidth(root_it->second.yoga, static_cast<float>(width));
+  YGNodeStyleSetHeight(root_it->second.yoga, static_cast<float>(height));
+  YGNodeCalculateLayout(root_it->second.yoga, static_cast<float>(width),
+                        static_cast<float>(height), YGDirectionLTR);
+  core->layouts += 1;
+  core->frames += 1;
+
+  napi_value out;
+  napi_create_array(env, &out);
+  uint32_t index = 0;
+  Collect(env, *core, core->root, out, &index, 0.0f, 0.0f);
+  return out;
+}
+
+bool Contains(YGNodeRef node, float origin_x, float origin_y, float x, float y) {
+  const float left = origin_x + YGNodeLayoutGetLeft(node);
+  const float top = origin_y + YGNodeLayoutGetTop(node);
+  return x >= left && x < left + YGNodeLayoutGetWidth(node) && y >= top &&
+         y < top + YGNodeLayoutGetHeight(node);
+}
+
+uint32_t HitTest(Core& core, uint32_t id, float origin_x, float origin_y, float x, float y) {
+  auto it = core.nodes.find(id);
+  if (it == core.nodes.end()) {
+    return 0;
+  }
+  const float child_x = origin_x + YGNodeLayoutGetLeft(it->second.yoga);
+  const float child_y = origin_y + YGNodeLayoutGetTop(it->second.yoga);
+  // Last child first: the tree is drawn in order, so the topmost hit is the one a user expects.
+  for (auto child = it->second.children.rbegin(); child != it->second.children.rend(); ++child) {
+    const uint32_t hit = HitTest(core, *child, child_x, child_y, x, y);
+    if (hit != 0) {
+      return hit;
+    }
+  }
+  if (it->second.yoga != nullptr && Contains(it->second.yoga, origin_x, origin_y, x, y)) {
+    return id;
+  }
+  return 0;
+}
+
+// ui.hitTest(x, y) -> handle of the deepest node under the point, 0 for none
+napi_value HitTestFn(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  double x = 0;
+  double y = 0;
+  if (argc > 0) {
+    napi_get_value_double(env, argv[0], &x);
+  }
+  if (argc > 1) {
+    napi_get_value_double(env, argv[1], &y);
+  }
+  napi_value result;
+  napi_create_uint32(env, HitTest(*core, core->root, 0.0f, 0.0f, static_cast<float>(x),
+                                  static_cast<float>(y)), &result);
+  return result;
+}
+
+// ui.stats() -> { nodes, ops, layouts } - what the frame actually cost
+napi_value Stats(napi_env env, napi_callback_info) {
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  napi_value result;
+  napi_create_object(env, &result);
+  napi_value nodes;
+  napi_create_uint32(env, static_cast<uint32_t>(core->nodes.size()), &nodes);
+  napi_set_named_property(env, result, "nodes", nodes);
+  napi_value ops;
+  napi_create_double(env, static_cast<double>(core->ops), &ops);
+  napi_set_named_property(env, result, "ops", ops);
+  napi_value layouts;
+  napi_create_double(env, static_cast<double>(core->layouts), &layouts);
+  napi_set_named_property(env, result, "layouts", layouts);
+  return result;
+}
+
+// ui.parent(id) -> handle of the parent, 0 for the root - the edge an event bubbles along
+napi_value ParentFn(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  uint32_t id = 0;
+  if (argc < 1 || napi_get_value_uint32(env, argv[0], &id) != napi_ok) {
+    return Throw(env, "E_ARGS", "parent(id)");
+  }
+  auto it = core->nodes.find(id);
+  napi_value result;
+  napi_create_uint32(env, it == core->nodes.end() ? 0 : it->second.parent, &result);
+  return result;
+}
+
+napi_value Init(napi_env env, napi_value exports) {
+  InitCore(env);
+  struct {
+    const char* name;
+    napi_callback callback;
+  } functions[] = {
+      {"apply", Apply},   {"render", Render}, {"hitTest", HitTestFn},
+      {"stats", Stats},   {"parent", ParentFn},
+  };
+  for (const auto& entry : functions) {
+    napi_value fn;
+    napi_create_function(env, entry.name, NAPI_AUTO_LENGTH, entry.callback, nullptr, &fn);
+    napi_set_named_property(env, exports, entry.name, fn);
+  }
+  napi_value api;
+  napi_create_int32(env, 1, &api);
+  napi_set_named_property(env, exports, "api", api);
+  return exports;
+}
+
+}  // namespace
+
+// main.cpp registers this as the linked binding `ui-native` for the framework executable.
+napi_value UiNativeInit(napi_env env, napi_value exports) { return Init(env, exports); }

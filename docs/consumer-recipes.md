@@ -408,6 +408,17 @@ mechanism - `napi_set_instance_data` with a finalizer - and `gui.reload` runs tw
 process to prove the second one is clean. A process global passes a single-environment test and then
 shows the previous session's layout after the first reload.
 
+**A framework layer, and what it costs.** The layer a product puts on top of the host is in
+`cases/gui` too, and it is the part worth copying: `core.cpp` keeps the retained tree and takes a
+binary **op stream** (`ui.apply(bytes)`), `framework.js` is a reconciler with `h()`, an index-based
+keyless diff, a root that owns the frame, and a press walk with capture then bubble. The numbers the
+cases assert: a 15-node tree mounts in **62 ops in one crossing**; changing one value costs **1 op**;
+a re-render with identical state costs **0 ops** and does not repaint; removing a child frees its
+subtree. Two protocol details that are easy to get wrong, both now tested: **colours must travel as
+u32** - a float32 property rounds `0xFF40A060` to `0xFF40A000` - and **Yoga's layout values are
+parent-relative**, so the display list and the hit test both accumulate the parent's origin, or every
+nested node answers the wrong rectangle.
+
 **An exception in a frame must not stop the clock.** Install `uncaughtException` on the host side
 (the prelude is the natural place), report it to the user, and keep pumping; `gui.resilience` throws
 from a frame's callback and asserts the following frames still run. Node.js reports the exception to

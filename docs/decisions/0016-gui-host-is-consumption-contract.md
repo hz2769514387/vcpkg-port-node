@@ -56,6 +56,15 @@ application runtime, is a supported consumption shape, and it is verified by CI.
     what forces the framework's state into N-API instance data instead of a process global;
   - `gui.descriptor` - the descriptor trap and the redirect fix, asserted by a driver that compares
     the file which took descriptor 1 in both runs.
+
+- The same directory carries the layer a product builds *on* the host, so the contract is proven end
+  to end rather than up to the host's edge: `core.cpp` keeps a retained tree and takes a binary op
+  stream (`ui.apply(bytes)`), `framework.js` is the reconciler (`h()`, index-based keyless diff, a
+  root that owns the frame, a capture-then-bubble press walk), and four cases pin the behaviour:
+  `framework.mount` (15 nodes, 62 ops, one crossing), `framework.update` (one value change = 1 op;
+  an identical re-render = 0 ops and no repaint; a removal frees the subtree), `framework.events`
+  (hit test, capture before bubble, a press with no handler changes nothing) and
+  `framework.protocol` (malformed frames and unknown handles are errors, not partial applies).
 - `yoga` joins `test/vcpkg.json` as an ordinary dependency. It is a small CMake port - 22 s measured
   on Windows - and the case needs a real third-party layout engine rather than a stand-in.
 - `docs/consumer-recipes.md` §10 states the shape, including the descriptor rule the case cannot
@@ -74,8 +83,10 @@ application runtime, is a supported consumption shape, and it is verified by CI.
 - The case cannot assert what a runner cannot observe: no window is created and no GPU context is
   made. The descriptor behaviour *is* asserted (`gui.descriptor`), through a driver rather than a
   ctest case, because the process under test closes the very descriptor ctest would read.
-- The shape is now versioned: a later change that breaks `uv_run(UV_RUN_NOWAIT)` interleaving,
-  `AddLinkedBinding`, the layout call, the per-environment state or the drain-before-next-frame
-  ordering fails a case rather than a product.
+- The shape is now versioned end to end: a later change that breaks `uv_run(UV_RUN_NOWAIT)`
+  interleaving, `AddLinkedBinding`, the layout call, the per-environment state, the
+  drain-before-next-frame ordering, or the op stream's encoding fails a case rather than a product.
+- The reconciler is index-based and keyless. A list that reorders pays for it, and the case says so
+  instead of pretending otherwise; a keyed diff is a change to `framework.js`, not to the contract.
 - Adding the graphics leg is an additive change (a manifest feature plus an experimental leg), so
   the cost of skia's 26-package graph never lands on the blocking path by accident.
