@@ -22,7 +22,7 @@
 #                     fs, workers, runtime - what a product does with the runtime once it
 #                     is linked: a module graph, command-line flags, shutdown, the
 #                     externalized dependencies behind the builtin modules, and V8.
-#   the host's side   embed, thread-loop, host-loop, host-call, lifecycle, multi-isolate,
+#   the host's side   embed, thread-loop, host-loop, host-call, gui, lifecycle, multi-isolate,
 #                     loop-wakeup, low-level, embedder-snapshot, addon, addon-cpp - repeated
 #                     runtimes, concurrent isolates, a loop driven and signalled by the host, a
 #                     host call into JavaScript, the lower-level environment API, the embedder
@@ -169,6 +169,7 @@ add_subdirectory(cases/embedder-snapshot)
 add_subdirectory(cases/exit)
 add_subdirectory(cases/externalization)
 add_subdirectory(cases/fs)
+add_subdirectory(cases/gui)
 add_subdirectory(cases/host-call)
 add_subdirectory(cases/host-loop)
 add_subdirectory(cases/install)

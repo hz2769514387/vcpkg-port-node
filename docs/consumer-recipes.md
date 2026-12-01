@@ -315,3 +315,87 @@ first build: the macOS deployment target comes from the dependency graph rather 
 Visual Studio 2022 or newer is required, and consuming this repository substitutes its build for
 twenty-one registry ports across the whole graph. Consuming it is also building it: the first
 configure costs tens of minutes.
+
+## 10. A GUI host: one process, one clock
+
+A UI toolkit is the shape this port exists for, and it is different from every recipe above in one
+way: the host owns the main thread and the frame clock, and Node.js is the application runtime
+inside it, not the program. `test/cases/gui` is the working version of this section - one
+executable, a layout engine in the same process, and JavaScript driving the application.
+
+```cmake
+find_package(unofficial-node CONFIG REQUIRED)
+find_package(yoga CONFIG REQUIRED)        # a layout engine, or skia, or both
+find_package(libuv CONFIG REQUIRED)       # the host calls uv_run itself
+
+add_executable(app main.cpp binding.cpp)  # WIN32 on Windows; see the note below
+target_link_libraries(app PRIVATE
+  unofficial::node::node
+  yoga::yogacore
+  $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv> Threads::Threads)
+```
+
+**The frame clock.** Never `node::SpinEventLoop` - it hands the thread to the runtime until the loop
+empties, and a window cannot wait for that. Once per frame:
+
+```cpp
+uv_run(loop, UV_RUN_NOWAIT);        // timers, sockets, immediates: this frame's slice
+platform->DrainTasks(isolate);      // V8 microtasks and worker callbacks are not uv's
+```
+
+`UV_RUN_NOWAIT` never blocks, so the host supplies the waiting. On Windows there is no descriptor
+under IOCP to poll: wait with `MsgWaitForMultipleObjectsEx`, and use
+`min(uv_backend_timeout(loop), time_to_next_frame)` as the timeout. On macOS tick the same two calls
+from a `CFRunLoop` timer, because AppKit owns the main thread; on Linux poll `uv_backend_fd(loop)`
+together with your X11 or Wayland descriptor. Only the Windows arrangement is exercised by a case
+here; the other two are the documented shape, not a measured claim.
+
+**Two flags that are not optional for an application.** `kDisableNodeOptionsEnv` (an ambient
+`NODE_OPTIONS` in a developer shell must not change a shipped product) and `kNoDefaultSignalHandling`
+(a window or a service owns its shutdown; Node.js must not install SIGINT/SIGTERM handlers behind it).
+
+**The framework's native surface.** Compile your N-API module into the executable and register it -
+application authors then write `require('ui-native')` with no node-gyp, no SDK, no rebuild:
+
+```cpp
+node::AddLinkedBinding(env, "ui-native", UiNativeInit, NODE_API_DEFAULT_MODULE_API_VERSION);
+```
+
+```js
+// in the prelude the host evaluates before the application entry point
+const Module = require('node:module');
+const load = Module._load;
+Module._load = function (request) {
+  if (request === 'ui-native') return process._linkedBinding('ui-native');
+  return load.apply(this, arguments);
+};
+```
+
+`process._linkedBinding` is the supported accessor; the three lines above are all that makes
+`require` resolve it. Keep the module on N-API rather than raw V8: N-API has an ABI stability
+promise, so a Node.js upgrade does not rewrite your framework's boundary. Cross it **once per
+frame** - one call that takes the frame's operations and returns the result - not once per property.
+
+**The descriptor rule, which no case can check for you.** A GUI executable is `/SUBSYSTEM:WINDOWS`
+- `WIN32` in `add_executable`, which then needs `wWinMain` or `/ENTRY:mainCRTStartup` - and may own
+no console. If descriptors 1 and 2 are closed when the runtime starts, the next `open`
+in the process takes descriptor 1, so every `printf` and every `console.log` is written into that
+application file - silently: `process.stdout.isTTY` is `undefined`, `writable` is `true`, and nothing
+throws. Measured on a static Windows install: 2204 bytes of diagnostics written into a file the
+process had opened for its own use. Give the runtime a definite sink before
+`InitializeOncePerProcess`:
+
+```cpp
+std::freopen("NUL", "w", stdout);   // or your own log file
+std::freopen("NUL", "w", stderr);
+```
+
+**Three things not to do.** Do not link a copy of a dependency libnode already externalizes - link
+the same vcpkg target, and you get one copy; a second build of it is what the port exists to
+prevent. Do not call into the isolate from another thread: `napi_threadsafe_function` queues a call
+onto the loop's thread, and `uv_async_send` only wakes it. Do not build Debug against a release-only
+install - use `RelWithDebInfo`, or a dual triplet; the config refuses the mismatch at configure time.
+
+**What this does not cover.** A window system, GPU contexts, text shaping and IME belong to the
+graphics and window layers, not to this port. Loading addons from a GUI host is section 7's `ENABLE_EXPORTS`
+requirement, unchanged.
