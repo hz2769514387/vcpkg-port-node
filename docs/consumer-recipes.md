@@ -376,19 +376,43 @@ Module._load = function (request) {
 promise, so a Node.js upgrade does not rewrite your framework's boundary. Cross it **once per
 frame** - one call that takes the frame's operations and returns the result - not once per property.
 
-**The descriptor rule, which no case can check for you.** A GUI executable is `/SUBSYSTEM:WINDOWS`
-- `WIN32` in `add_executable`, which then needs `wWinMain` or `/ENTRY:mainCRTStartup` - and may own
-no console. If descriptors 1 and 2 are closed when the runtime starts, the next `open`
-in the process takes descriptor 1, so every `printf` and every `console.log` is written into that
-application file - silently: `process.stdout.isTTY` is `undefined`, `writable` is `true`, and nothing
-throws. Measured on a static Windows install: 2204 bytes of diagnostics written into a file the
-process had opened for its own use. Give the runtime a definite sink before
-`InitializeOncePerProcess`:
+**The descriptor rule.** A GUI executable is `/SUBSYSTEM:WINDOWS` - `WIN32` in
+`add_executable`, which then needs `wWinMain` or `/ENTRY:mainCRTStartup` - and may own no console.
+If descriptors 1 and 2 are closed when the runtime starts, the next `open` in the process takes
+descriptor 1, so every `printf` and every `console.log` is written into that application file -
+silently: `process.stdout.isTTY` is `undefined`, `writable` is `true`, and nothing throws. Measured
+on a static Windows install: 2204 bytes of diagnostics written into a file the process had opened for
+its own use. `cases/gui` turns that measurement into a test (`gui.descriptor`): it starts the same
+executable twice, once with the descriptors closed and once with them redirected, and asserts that
+the file that took descriptor 1 catches the writes in the first run and stays empty in the second.
+Give the runtime a definite sink before `InitializeOncePerProcess`:
 
 ```cpp
 std::freopen("NUL", "w", stdout);   // or your own log file
 std::freopen("NUL", "w", stderr);
 ```
+
+**What the frame clock guarantees, and what it does not.** `cases/gui` asserts three of these on
+every leg. One frame is one host iteration, even when the frame's own code blocks for 40 ms - the
+host cannot advance while JavaScript runs, so a long frame is a delayed frame, not a reordered one.
+Work queued inside a frame (microtasks, promises, immediates) is drained before the next frame runs,
+which is what lets a state update and the paint it belongs to stay in that order. And
+`uv_backend_timeout` is 0 whenever the host has work queued, so it is a *cap*, not a sleep: a host
+that waits on a window message with `min(uv_backend_timeout(loop), frame_budget)` polls again
+immediately in that case, and that is the correct behaviour rather than a busy loop to fix.
+
+**State belongs to the environment, not to the process.** A framework's node tree outlives a frame
+but must not outlive the environment it was built for: a reload creates a second environment, and it
+has to start from the default tree rather than inherit the previous session's. N-API has the
+mechanism - `napi_set_instance_data` with a finalizer - and `gui.reload` runs two environments in one
+process to prove the second one is clean. A process global passes a single-environment test and then
+shows the previous session's layout after the first reload.
+
+**An exception in a frame must not stop the clock.** Install `uncaughtException` on the host side
+(the prelude is the natural place), report it to the user, and keep pumping; `gui.resilience` throws
+from a frame's callback and asserts the following frames still run. Node.js reports the exception to
+that handler instead of taking the process down, which for a GUI is the difference between an error
+dialog and a vanished window.
 
 **Three things not to do.** Do not link a copy of a dependency libnode already externalizes - link
 the same vcpkg target, and you get one copy; a second build of it is what the port exists to

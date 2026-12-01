@@ -101,8 +101,8 @@ function step() {
   }
 }
 
-if (ui.api !== 1) {
-  fail(`the linked binding reports api ${ui.api}, expected 1`);
+if (ui.api !== 2) {
+  fail(`the linked binding reports api ${ui.api}, expected 2`);
 } else {
   step();
 }

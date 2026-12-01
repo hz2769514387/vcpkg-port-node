@@ -44,9 +44,18 @@ application runtime, is a supported consumption shape, and it is verified by CI.
 
 - `test/cases/gui` is that shape: one executable linking `unofficial::node::node` and
   `yoga::yogacore`, pumping `uv_run(UV_RUN_NOWAIT)` plus `DrainTasks` once per frame, publishing
-  its N-API module with `node::AddLinkedBinding`. The script asserts the layout numbers and that
-  every frame it renders is exactly one host iteration; the host asserts the run finished with the
-  expected frame count. It runs on every leg, in the `smoke` label.
+  its N-API module with `node::AddLinkedBinding`. It runs on every leg, in the `smoke` label, as six
+  cases that share the executable rather than one test that starts:
+  - `gui.host` - the shape: frames, the layout numbers, the linked binding;
+  - `gui.frame_clock` - a 40 ms frame does not advance the clock, queued work drains before the next
+    frame, and `uv_backend_timeout` reports a pending timer when nothing else is queued;
+  - `gui.state` - the node tree is state: an update made in one frame is still there in the next,
+    `reset` restores the default, and an unknown id is a JS `RangeError` rather than a crash;
+  - `gui.resilience` - an exception thrown from a frame does not stop the following frames;
+  - `gui.reload` - two environments in sequence, and the second starts from a clean tree, which is
+    what forces the framework's state into N-API instance data instead of a process global;
+  - `gui.descriptor` - the descriptor trap and the redirect fix, asserted by a driver that compares
+    the file which took descriptor 1 in both runs.
 - `yoga` joins `test/vcpkg.json` as an ordinary dependency. It is a small CMake port - 22 s measured
   on Windows - and the case needs a real third-party layout engine rather than a stand-in.
 - `docs/consumer-recipes.md` §10 states the shape, including the descriptor rule the case cannot
@@ -60,12 +69,13 @@ application runtime, is a supported consumption shape, and it is verified by CI.
 
 ## Consequences
 
-- Every leg installs one more dependency and links one more archive. `cases/gui` adds about two
-  seconds of ctest, measured locally on a static install.
-- The case cannot assert what a runner cannot observe: no window is created, no GPU context is
-  made, and the descriptor behaviour is asserted nowhere - it is a documented requirement with a
-  measurement behind it, not a red test.
+- Every leg installs one more dependency and links one more archive. `cases/gui` adds about four
+  seconds of ctest, measured locally on a static install, for six cases.
+- The case cannot assert what a runner cannot observe: no window is created and no GPU context is
+  made. The descriptor behaviour *is* asserted (`gui.descriptor`), through a driver rather than a
+  ctest case, because the process under test closes the very descriptor ctest would read.
 - The shape is now versioned: a later change that breaks `uv_run(UV_RUN_NOWAIT)` interleaving,
-  `AddLinkedBinding` or the layout call fails `gui.host` rather than a product.
+  `AddLinkedBinding`, the layout call, the per-environment state or the drain-before-next-frame
+  ordering fails a case rather than a product.
 - Adding the graphics leg is an additive change (a manifest feature plus an experimental leg), so
   the cost of skia's 26-package graph never lands on the blocking path by accident.

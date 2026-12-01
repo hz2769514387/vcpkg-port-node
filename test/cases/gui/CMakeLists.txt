@@ -5,6 +5,17 @@
 # with JavaScript driving the application. `cases/host-loop` proves the pump; `cases/addon` proves a
 # built addon loads; this case proves the three together, which is what a UI toolkit does.
 #
+# The five tests below share one executable and differ in the script, because the claim underneath
+# each of them is the same one: the host's clock is the only clock.
+#
+#   gui.host         the shape itself - frames, layout numbers, the linked binding
+#   gui.frame_clock  a blocking frame does not advance the clock, queued work drains before the
+#                    next frame, and the number the host waits on (`uv_backend_timeout`) is sane
+#   gui.state        the node tree is state: an update made in one frame is still there in the next
+#   gui.resilience   an exception thrown from a frame does not stop the frames
+#   gui.descriptor   descriptors 1 and 2 closed: what the diagnostics do, and that the redirect fix
+#                    keeps them out of an application file
+#
 # What it deliberately does not do: no window, no GPU, no text shaping. Those belong to the graphics
 # stack's contract, and a case that opened a window would fail on a runner with no display. The
 # drawing half is issue #158, gated behind a manifest feature so that the cost lands on a leg that
@@ -29,16 +40,66 @@ target_link_libraries(gui_host PRIVATE
   $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
   Threads::Threads)
 
+# --- the shape ---------------------------------------------------------------------------------
 add_test(NAME gui.host COMMAND gui_host "${CMAKE_CURRENT_SOURCE_DIR}/gui.js")
 set_tests_properties(gui.host PROPERTIES
   # The host prints this once, after the script has finished. The iteration count is free to vary -
   # when the closing timer becomes due depends on the machine - so it is matched, not pinned.
-  PASS_REGULAR_EXPRESSION "gui: frames 3 iterations [0-9]+"
-  # Both lines are produced only when an assertion in the script or in the host failed, and the
-  # host exits non-zero in that case as well: this is the readable half of the failure.
-  FAIL_REGULAR_EXPRESSION "gui: assertion failed|gui: expected 3 frames|gui: the script never finished"
+  PASS_REGULAR_EXPRESSION "gui: env 0 frames 3 iterations [0-9]+"
   TIMEOUT 180
   LABELS "smoke")
+
+# --- the clock ---------------------------------------------------------------------------------
+# Three frames: two chained ones, then the frame that schedules the timer and waits for it - the pump
+# itself advances nothing while the script is not queued (the host's own loop does the advancing).
+add_test(NAME gui.frame_clock COMMAND gui_host "${CMAKE_CURRENT_SOURCE_DIR}/frame_clock.js" 3)
+set_tests_properties(gui.frame_clock PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: clock block=40ms frames=3 timer=[0-9]+ms"
+  TIMEOUT 180
+  LABELS "smoke")
+
+# --- state across frames -----------------------------------------------------------------------
+add_test(NAME gui.state COMMAND gui_host "${CMAKE_CURRENT_SOURCE_DIR}/state.js" 4)
+set_tests_properties(gui.state PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: state header 200 body 464"
+  TIMEOUT 180
+  LABELS "smoke")
+
+# --- an exception does not stop the clock -------------------------------------------------------
+add_test(NAME gui.resilience COMMAND gui_host "${CMAKE_CURRENT_SOURCE_DIR}/resilience.js" 5)
+set_tests_properties(gui.resilience PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: resilience survived 'boom' and still rendered 5 frames"
+  TIMEOUT 180
+  LABELS "smoke")
+
+# --- a reload starts clean ---------------------------------------------------------------------
+# Two environments in sequence: the first mutates the tree, the second must not see it.
+add_test(NAME gui.reload COMMAND gui_host "${CMAKE_CURRENT_SOURCE_DIR}/reload.js" 2 2)
+set_tests_properties(gui.reload PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: reload env 1 started from the default tree"
+  TIMEOUT 180
+  LABELS "smoke")
+
+# --- no console ---------------------------------------------------------------------------------
+# The driver starts the same executable twice and compares the file that took descriptor 1, because
+# what this test looks at is a write the process made after closing its own stdout.
+add_test(NAME gui.descriptor
+  COMMAND "${CMAKE_COMMAND}"
+    -DEXE=$<TARGET_FILE:gui_host>
+    -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/descriptor.js
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/check_descriptors.cmake")
+set_tests_properties(gui.descriptor PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: descriptors trap=[1-9][0-9]* bytes redirected=0 bytes"
+  TIMEOUT 180
+  LABELS "smoke")
+
+# The failure lines are produced only when an assertion in the script or in the host failed, and the
+# host exits non-zero in that case as well: this is the readable half of the failure. One property
+# for the four runs of gui_host, so a new script cannot forget it.
+set_tests_properties(gui.host gui.frame_clock gui.state gui.resilience gui.reload
+  PROPERTIES FAIL_REGULAR_EXPRESSION
+    "gui: assertion failed|gui: expected [0-9]+ frames|gui: the script never finished")
 
 # Its DLLs live next to the library, not next to this executable (Windows shared only).
 node_test_runtime_libs(gui_host)
