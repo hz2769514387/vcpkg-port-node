@@ -28,6 +28,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
+#include <imm.h>
 
 #include <node.h>
 #include <node_api.h>
@@ -66,6 +67,7 @@ struct App {
   v8::Global<v8::Function> pointer_fn;
   v8::Global<v8::Function> locale_fn;
   v8::Global<v8::Function> key_fn;
+  v8::Global<v8::Function> ime_fn;
   v8::Global<v8::Context> context;
 };
 
@@ -146,6 +148,11 @@ bool RefreshDisplay() {
     command.box = {static_cast<LONG>(x), static_cast<LONG>(y), static_cast<LONG>(x + w),
                    static_cast<LONG>(y + h)};
     command.argb = static_cast<uint32_t>(Property(context, g_app.isolate, box, "color"));
+    v8::Local<v8::Value> focused;
+    if (box->Get(context, v8::String::NewFromUtf8Literal(g_app.isolate, "focused")).ToLocal(&focused) &&
+        focused->IsBoolean()) {
+      command.focused = focused.As<v8::Boolean>()->Value();
+    }
 
     v8::Local<v8::Value> clip;
     if (box->Get(context, v8::String::NewFromUtf8Literal(g_app.isolate, "clip")).ToLocal(&clip) &&
@@ -253,6 +260,35 @@ bool DeliverKey(const char* name, bool shift) {
   return result->IsBoolean() && result.As<v8::Boolean>()->Value();
 }
 
+std::string Utf8FromWide(const wchar_t* data, int length) {
+  if (length <= 0) {
+    return {};
+  }
+  const int bytes = WideCharToMultiByte(CP_UTF8, 0, data, length, nullptr, 0, nullptr, nullptr);
+  std::string result(static_cast<size_t>(bytes), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, data, length, &result[0], bytes, nullptr, nullptr);
+  return result;
+}
+
+// `__gui_ime(type, text, cursor)` -> whether the focused node handled that step.
+bool DeliverIme(const char* type, const std::string& text, int cursor) {
+  if (g_app.ime_fn.IsEmpty()) {
+    return false;
+  }
+  IsolateScope scope(g_app.isolate);
+  v8::Local<v8::Context> context = g_app.context.Get(g_app.isolate);
+  v8::Local<v8::Value> argv[3] = {v8::String::NewFromUtf8(g_app.isolate, type).ToLocalChecked(),
+                                  v8::String::NewFromUtf8(g_app.isolate, text.c_str()).ToLocalChecked(),
+                                  v8::Integer::New(g_app.isolate, cursor)};
+  v8::Local<v8::Value> result;
+  if (!g_app.ime_fn.Get(g_app.isolate)
+           ->Call(context, context->Global(), 3, argv)
+           .ToLocal(&result)) {
+    return false;
+  }
+  return result->IsBoolean() && result.As<v8::Boolean>()->Value();
+}
+
 // `__gui_pointer('wheel', x, y, delta)` -> whether a scroll container consumed it.
 bool DeliverWheel(int x, int y, int delta) {
   if (g_app.pointer_fn.IsEmpty()) {
@@ -330,6 +366,45 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         if (RefreshDisplay()) {
           Repaint(window);
         }
+      }
+      return 0;
+    }
+    case WM_IME_STARTCOMPOSITION:
+      DeliverIme("start", "", 0);
+      if (RefreshDisplay()) {
+        Repaint(window);
+      }
+      return 0;
+    case WM_IME_ENDCOMPOSITION:
+      DeliverIme("end", "", 0);
+      if (RefreshDisplay()) {
+        Repaint(window);
+      }
+      return 0;
+    case WM_IME_COMPOSITION: {
+      // The composition is UTF-16 from the input context; the framework works in UTF-8. GCS_CURSORPOS
+      // is a byte offset into that string, so it takes two bytes per UTF-16 code unit.
+      HIMC context = ImmGetContext(window);
+      if (context == nullptr) {
+        return 0;
+      }
+      if (lparam & GCS_RESULTSTR) {
+        const int bytes = ImmGetCompositionStringW(context, GCS_RESULTSTR, nullptr, 0);
+        std::vector<wchar_t> text(static_cast<size_t>(bytes) / sizeof(wchar_t) + 1, L'\0');
+        ImmGetCompositionStringW(context, GCS_RESULTSTR, text.data(), bytes);
+        DeliverIme("commit", Utf8FromWide(text.data(), bytes / static_cast<int>(sizeof(wchar_t))), 0);
+      }
+      if (lparam & GCS_COMPSTR) {
+        const int bytes = ImmGetCompositionStringW(context, GCS_COMPSTR, nullptr, 0);
+        std::vector<wchar_t> text(static_cast<size_t>(bytes) / sizeof(wchar_t) + 1, L'\0');
+        ImmGetCompositionStringW(context, GCS_COMPSTR, text.data(), bytes);
+        const int cursor = ImmGetCompositionStringW(context, GCS_CURSORPOS, nullptr, 0);
+        DeliverIme("update", Utf8FromWide(text.data(), bytes / static_cast<int>(sizeof(wchar_t))),
+                   cursor / static_cast<int>(sizeof(wchar_t)));
+      }
+      ImmReleaseContext(window, context);
+      if (RefreshDisplay()) {
+        Repaint(window);
       }
       return 0;
     }
@@ -504,6 +579,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     g_app.pointer_fn = take("__gui_pointer");
     g_app.locale_fn = take("__gui_locale");
     g_app.key_fn = take("__gui_key");
+    g_app.ime_fn = take("__gui_ime");
   }
 
   if (g_app.self_test) {
@@ -513,6 +589,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     g_app.pointer_fn.Reset();
     g_app.locale_fn.Reset();
     g_app.key_fn.Reset();
+    g_app.ime_fn.Reset();
     node::Stop(setup->env());
     setup.reset();
     v8::V8::Dispose();

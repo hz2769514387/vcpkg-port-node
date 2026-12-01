@@ -86,6 +86,14 @@ globalThis.__gui_key = (name, shift) => {
   return handled;
 };
 
+// An IME composition arrives as a sequence of native events; the framework turns each into the
+// same capture/bubble walk a key takes.
+globalThis.__gui_ime = (type, text, cursor) => {
+  const handled = root.ime(type, text, cursor);
+  scrolling = scrolling || handled;
+  return handled;
+};
+
 // The renderer picks a preferred font family from this, before it starts falling back per glyph.
 globalThis.__gui_locale = () => state.locale;
 

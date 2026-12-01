@@ -421,6 +421,29 @@ class Root {
   // A key is dispatched from the focused node up, capture first and bubble second - the same walk
   // a pointer takes, so a container can own the shortcuts for everything in it.
   key(name) {
+    return this.walk('KeyDown', { key: name });
+  }
+
+  // Composition is a sequence, not one event: start, zero or more updates with the current string
+  // and caret, then either a commit or an end. Every step takes the same capture/bubble walk keys
+  // do, so a focused editable node and its ancestors can both observe it.
+  ime(type, text, cursor) {
+    const names = {
+      start: 'CompositionStart',
+      update: 'CompositionUpdate',
+      end: 'CompositionEnd',
+      commit: 'Commit',
+    };
+    const name = names[type];
+    if (name === undefined) {
+      return false;
+    }
+    return this.walk(name, { text: text || '', cursor: cursor || 0 });
+  }
+
+  // One walk, two phases: capture from the root down, then bubble from the focused node up, where a
+  // handler returning true stops it. Both keys and composition use this.
+  walk(name, payload) {
     const target = this.focused();
     if (target === 0) {
       return false;
@@ -429,21 +452,23 @@ class Root {
     for (let id = target; id !== 0; id = core.parent(id)) {
       chain.push(id);
     }
+    const capture = `on${name}Capture`;
+    const bubble = `on${name}`;
     let handled = false;
     for (const id of chain.slice().reverse()) {
       const vnode = this.byId.get(id);
-      const handler = vnode && vnode.props && vnode.props.onKeyDownCapture;
+      const handler = vnode && vnode.props && vnode.props[capture];
       if (handler) {
-        handler({ key: name, target });
+        handler({ ...payload, target });
         handled = true;
       }
     }
     for (const id of chain) {
       const vnode = this.byId.get(id);
-      const handler = vnode && vnode.props && vnode.props.onKeyDown;
+      const handler = vnode && vnode.props && vnode.props[bubble];
       if (handler) {
         handled = true;
-        if (handler({ key: name, target }) === true) {
+        if (handler({ ...payload, target }) === true) {
           break;
         }
       }

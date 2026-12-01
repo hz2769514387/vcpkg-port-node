@@ -69,6 +69,11 @@ class GdiRenderer final : public Renderer {
         HBRUSH brush = CreateSolidBrush(ToColorRef(command.argb));
         FillRect(memory_, &command.box, brush);
         DeleteObject(brush);
+        if (command.focused) {
+          HBRUSH ring = CreateSolidBrush(IsDark(command.argb) ? RGB(230, 230, 230) : RGB(20, 20, 20));
+          FrameRect(memory_, &command.box, ring);
+          DeleteObject(ring);
+        }
         if (command.has_clip) {
           RestoreDC(memory_, saved);
         }
@@ -82,6 +87,11 @@ class GdiRenderer final : public Renderer {
         box.bottom = y + 16;
         DrawTextW(memory_, line.c_str(), -1, &box, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
         y += 16;
+      }
+      if (command.focused) {
+        HBRUSH ring = CreateSolidBrush(IsDark(command.argb) ? RGB(230, 230, 230) : RGB(20, 20, 20));
+        FrameRect(memory_, &command.box, ring);
+        DeleteObject(ring);
       }
       if (command.has_clip) {
         RestoreDC(memory_, saved);

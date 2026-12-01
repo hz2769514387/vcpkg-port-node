@@ -32,6 +32,9 @@ struct DrawCommand {
   // scrolled list, a modal - and empty for everything else.
   bool has_clip = false;
   RECT clip{};
+  // A focus ring is a frame around the box, not a colour swap: colour alone cannot be seen by
+  // everyone, and a ring is what every platform's keyboard user expects.
+  bool focused = false;
 };
 
 class Renderer {

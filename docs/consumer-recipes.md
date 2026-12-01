@@ -445,6 +445,17 @@ bubble second, so a container can own shortcuts for its children. `framework.foc
 it headlessly; the window maps `WM_KEYDOWN` for Tab, Enter, Space, Escape and the arrows into the
 same entry point.
 
+**IME composition is a sequence, and the preedit belongs to the UI.** An input method does not
+deliver a finished character: it starts a composition, sends the current string and caret on every
+keystroke, and finally commits or cancels. Every step goes through `walk` - the same capture/bubble
+route keys take - so the editable node can hold the preedit while its ancestors observe it. Only
+`commit` changes the field's value; `end` clears the preedit without it. The visible caret and the
+mixed-script string have to be measured by the same cell rule as everything else (`你` is two cells,
+`hao` three), which `framework.ime` asserts alongside the event order.
+
+A focus colour alone is not a focus indication everyone can see, so both renderers also draw a
+one-pixel ring around the focused box, in a contrasting colour chosen from the fill.
+
 **Hover and press are states, not events.** A pointer over a node, or a node held down, changes the
 colour that node paints - inside the core, with **zero ops and no JavaScript re-render**. What crosses
 the boundary is one question per mouse move: "did the hovered node change", so the host knows whether

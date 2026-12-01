@@ -36,6 +36,9 @@ function initialState() {
     items: [...MESSAGES['en-US'].items],
     locale: 'en-US',
     highlightCounter: false,
+    input: '',
+    composition: '',
+    composing: false,
   };
 }
 
@@ -117,12 +120,43 @@ function view(state) {
           color: '#282828',
           onPress: handlers.cycleLocale(state),
         },
+        // An editable field is where a composition belongs: the string being composed lives in the
+        // UI until it is committed, which is the difference between IME and ordinary key events.
+        h('view',
+          {
+            height: 28,
+            focusable: true,
+            editable: true,
+            color: '#202020',
+            focusColor: '#4a7bff',
+            onCompositionStart() {
+              state.composing = true;
+              return true;
+            },
+            onCompositionUpdate(event) {
+              state.composition = event.text;
+              state.cursor = event.cursor;
+              return true;
+            },
+            onCompositionEnd() {
+              state.composing = false;
+              state.composition = '';
+              return true;
+            },
+            onCommit(event) {
+              state.input += event.text;
+              state.composing = false;
+              state.composition = '';
+              return true;
+            },
+          },
+          h(TEXT, { text: `${state.input}${state.composition}${state.composing ? '|' : ''}` })),
         // A scroll container: the lines are taller than the panel, the panel clips them, and the
         // wheel moves the offset. Nothing in the layout changes when it scrolls.
         h('view',
           // A definite viewport: without it the column sizes itself to the content it is supposed
           // to clip, which is the flexbox minimum-content rule biting from the other side.
-          { direction: 0, height: 480, gap: 6, minHeight: 0, clip: true, scrollable: true },
+          { direction: 0, height: 440, gap: 6, minHeight: 0, clip: true, scrollable: true },
           Array.from({ length: 12 }, (item, index) => h(TEXT, {
             text: `${index + 1}. ${messages.note}`,
           }))))));

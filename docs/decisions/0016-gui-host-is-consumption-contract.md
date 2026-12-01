@@ -72,8 +72,9 @@ application runtime, is a supported consumption shape, and it is verified by CI.
   anything is painted), and `framework.scroll` (a clipped viewport: rows outside it are not emitted,
   the clip travels with every entry, the hit test respects it, and the offset moves the paint without
   touching the layout), `framework.keys` (keyed children keep their handles through a one-op reorder)
-  and `framework.focus` (click takes focus, Tab wraps, and a key capture-bubbles from the focused
-  node).
+  `framework.focus` (click takes focus, Tab wraps, and a key capture-bubbles from the focused
+  node) and `framework.ime` (a composition is a sequence, the preedit is UI state, and only commit
+  changes the value).
 - The window has two painters behind one `Renderer` interface. GDI is always built and is what the
   self-test asserts a pixel on; Skia is built only with `-DNODE_TEST_SKIA=ON` and the manifest's
   `skia` feature, and is where the font question is answered properly (DirectWrite, a preferred

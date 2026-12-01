@@ -134,6 +134,13 @@ class SkiaRenderer final : public Renderer {
         paint.setColor(command.argb);
         paint.setStyle(SkPaint::kFill_Style);
         canvas->drawRect(rect, paint);
+        if (command.focused) {
+          SkPaint ring;
+          ring.setStyle(SkPaint::kStroke_Style);
+          ring.setStrokeWidth(1.0f);
+          ring.setColor(IsDark(command.argb) ? SK_ColorWHITE : SK_ColorBLACK);
+          canvas->drawRect(rect, ring);
+        }
         if (command.has_clip) {
           canvas->restore();
         }
@@ -147,6 +154,13 @@ class SkiaRenderer final : public Renderer {
       for (const std::wstring& wide : command.lines) {
         DrawLine(canvas, WideToUtf8(wide), static_cast<float>(command.box.left), y, locale, paint);
         y += 16.0f;
+      }
+      if (command.focused) {
+        SkPaint ring;
+        ring.setStyle(SkPaint::kStroke_Style);
+        ring.setStrokeWidth(1.0f);
+        ring.setColor(IsDark(command.argb) ? SK_ColorWHITE : SK_ColorBLACK);
+        canvas->drawRect(rect, ring);
       }
       if (command.has_clip) {
         canvas->restore();

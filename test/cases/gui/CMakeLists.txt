@@ -164,6 +164,16 @@ set_tests_properties(framework.text PROPERTIES
   TIMEOUT 180
   LABELS "smoke")
 
+# --- IME composition -----------------------------------------------------------------------------
+# A preedit string is on screen before it is committed, and each step of the composition takes the
+# same capture/bubble walk as a key. The mixed-script case also checks that the cell metric counts a
+# wide character as two.
+add_test(NAME framework.ime COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/ime.js" 1)
+set_tests_properties(framework.ime PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: ime composed ni then mixed text"
+  TIMEOUT 180
+  LABELS "smoke")
+
 # --- focus and keyboard ---------------------------------------------------------------------------
 # A clicked row takes focus, Tab walks the tree and wraps, and a key reaches the focused row with a
 # capture phase on the way down and a bubble phase back up - the same walk the pointer uses.
@@ -192,7 +202,7 @@ set_tests_properties(framework.scroll PROPERTIES
   LABELS "smoke")
 
 set_tests_properties(framework.mount framework.update framework.events framework.protocol
-  framework.i18n framework.text framework.scroll framework.keys framework.focus
+  framework.i18n framework.text framework.scroll framework.keys framework.focus framework.ime
   PROPERTIES FAIL_REGULAR_EXPRESSION
     "gui: assertion failed|gui: expected [0-9]+ frames|gui: the script never finished")
 
@@ -220,7 +230,7 @@ if(WIN32)
     yoga::yogacore
     $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
     Threads::Threads
-    shell32 user32 gdi32)
+    shell32 user32 gdi32 imm32)
 
   add_test(NAME gui.window COMMAND gui_window "${CMAKE_CURRENT_SOURCE_DIR}/window-app.js" --self-test)
   set_tests_properties(gui.window PROPERTIES
@@ -242,7 +252,7 @@ if(WIN32)
       yoga::yogacore
       $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
       Threads::Threads
-      shell32 user32 gdi32)
+      shell32 user32 gdi32 imm32)
 
     add_test(NAME gui.window_skia
       COMMAND gui_window_skia "${CMAKE_CURRENT_SOURCE_DIR}/window-app.js" --self-test)
