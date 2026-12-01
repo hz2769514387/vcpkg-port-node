@@ -430,6 +430,21 @@ blocks, none for combining marks - which is what a framework needs before it has
 collation order and the grouped number (a small-icu build does not), and that those strings reach
 the display list unchanged and are measured 48 / 40 / 32 px where the metric says they should be.
 
+**Keyed children keep identity across a reorder.** Without keys the reconciler matches children by
+position: a sort patches three text nodes in place, which is *cheaper* in ops and wrong, because the
+handle that used to be row `a` now shows `c` and every bit of state attached to it moved with the
+slot instead of the row. Give a child a `key` and the diff matches by key, emits a move (the core's
+INSERT already detaches before it attaches), and keeps the handles. `framework.keys` asserts one op
+for a three-row reorder, one op for a removal, and that an unkeyed reorder loses identity while
+spending more.
+
+**Focus and keys use the same walk as the pointer.** Focus is another native state (`setFocus`, a
+focus colour, no diff), clicking a focusable row takes it, Tab walks the tree in order with
+wrap-around and Shift+Tab backwards. A key is dispatched from the focused node up, capture first and
+bubble second, so a container can own shortcuts for its children. `framework.focus` drives all of
+it headlessly; the window maps `WM_KEYDOWN` for Tab, Enter, Space, Escape and the arrows into the
+same entry point.
+
 **Hover and press are states, not events.** A pointer over a node, or a node held down, changes the
 colour that node paints - inside the core, with **zero ops and no JavaScript re-render**. What crosses
 the boundary is one question per mouse move: "did the hovered node change", so the host knows whether

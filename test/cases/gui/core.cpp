@@ -76,6 +76,7 @@ enum ColourSlot : uint8_t {
   kColourBase = 0,
   kColourHover = 1,
   kColourPress = 2,
+  kColourFocus = 3,
 };
 
 struct Reader {
@@ -113,6 +114,7 @@ struct Node {
   // it is the difference between a UI that reacts at frame rate and one that reacts at IPC rate.
   uint32_t hover_color = 0;
   uint32_t press_color = 0;
+  uint32_t focus_color = 0;
   uint32_t max_lines = 0;  // 0 = as many as it takes, 1 = truncate with an ellipsis
   // Scrolling is a paint-time offset, not a layout input: the children keep the positions the
   // layout engine gave them, and the viewport moves over them. `clip` is what makes the part
@@ -134,6 +136,7 @@ struct Core {
   // The two states the pointer owns, and the reason a repaint can happen with zero ops.
   uint32_t hover_id = 0;
   uint32_t pressed_id = 0;
+  uint32_t focus_id = 0;
 };
 
 // The colour a node paints right now: pressed wins over hover, and a node that set neither is
@@ -144,6 +147,9 @@ uint32_t PaintedColour(const Core& core, const Node& node) {
   }
   if (node.hover_color != 0 && core.hover_id == node.id) {
     return node.hover_color;
+  }
+  if (node.focus_color != 0 && core.focus_id == node.id) {
+    return node.focus_color;
   }
   return node.color;
 }
@@ -457,10 +463,17 @@ void Detach(Core& core, uint32_t parent, uint32_t child) {
   }
   auto& children = it->second.children;
   for (size_t i = 0; i < children.size(); ++i) {
-    if (children[i] == child) {
-      children.erase(children.begin() + static_cast<long>(i));
-      return;
+    if (children[i] != child) {
+      continue;
     }
+    children.erase(children.begin() + static_cast<long>(i));
+    // Both trees have to let go. Removing from our own vector is not enough: Yoga refuses to insert
+    // a node that still has an owner ("Child already has a owner"), which is what a move is.
+    auto cit = core.nodes.find(child);
+    if (it->second.yoga != nullptr && cit != core.nodes.end() && cit->second.yoga != nullptr) {
+      YGNodeRemoveChild(it->second.yoga, cit->second.yoga);
+    }
+    return;
   }
 }
 
@@ -726,6 +739,9 @@ napi_value Apply(napi_env env, napi_callback_info info) {
           case kColourPress:
             it->second.press_color = value;
             break;
+          case kColourFocus:
+            it->second.focus_color = value;
+            break;
           default:
             it->second.color = value;
             break;
@@ -822,6 +838,9 @@ void Collect(napi_env env, Core& core, uint32_t id, napi_value out, uint32_t* in
     napi_value color;
     napi_create_uint32(env, PaintedColour(core, node), &color);
     napi_set_named_property(env, box, "color", color);
+    napi_value focused;
+    napi_get_boolean(env, core.focus_id == node.id, &focused);
+    napi_set_named_property(env, box, "focused", focused);
     // Text nodes carry their string and the lines they broke into at their final width: the display
     // list is what a renderer draws, and a renderer that had to wrap again would disagree with the
     // height the layout engine reserved.
@@ -1024,6 +1043,9 @@ napi_value Stats(napi_env env, napi_callback_info) {
   napi_value pressed;
   napi_create_uint32(env, core->pressed_id, &pressed);
   napi_set_named_property(env, result, "pressed", pressed);
+  napi_value focus;
+  napi_create_uint32(env, core->focus_id, &focus);
+  napi_set_named_property(env, result, "focus", focus);
   return result;
 }
 
@@ -1112,6 +1134,30 @@ napi_value PointerUp(napi_env env, napi_callback_info) {
   return result;
 }
 
+// ui.setFocus(id) -> 0 clears it. Focus is a state in the core, so painting a focus ring costs no
+// ops and no re-render; the caller only asks for a repaint when the focused node changed.
+napi_value SetFocus(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  uint32_t id = 0;
+  if (argc > 0) {
+    napi_get_value_uint32(env, argv[0], &id);
+  }
+  if (id != 0 && core->nodes.find(id) == core->nodes.end()) {
+    return Throw(env, "E_OPS", "focus on an unknown handle");
+  }
+  const bool changed = id != core->focus_id;
+  core->focus_id = id;
+  napi_value result;
+  napi_get_boolean(env, changed, &result);
+  return result;
+}
+
 // ui.contentHeight(id) -> the bottom edge of the lowest child, in the node's own coordinates.
 napi_value ContentHeightFn(napi_env env, napi_callback_info info) {
   size_t argc = 1;
@@ -1176,6 +1222,7 @@ napi_value Init(napi_env env, napi_value exports) {
       {"parent", ParentFn},       {"pointerMove", PointerMove},
       {"pointerDown", PointerDown}, {"pointerUp", PointerUp},
       {"contentHeight", ContentHeightFn}, {"setScroll", SetScrollFn},
+      {"setFocus", SetFocus},
   };
   for (const auto& entry : functions) {
     napi_value fn;

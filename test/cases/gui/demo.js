@@ -96,7 +96,16 @@ function view(state) {
           height: 30,
           color: state.selected === index ? '#40a060' : '#303030',
           hoverColor: '#3a3a3a',
+          focusColor: '#4a7bff',
+          focusable: true,
           onPress: handlers.select(state, index),
+          onKeyDown(event) {
+            if (event.key === 'Enter' || event.key === 'Space') {
+              state.selected = index;
+              return true;
+            }
+            return false;
+          },
         }, h(TEXT, { text: label })))),
       h('view',
         {

@@ -71,7 +71,9 @@ application runtime, is a supported consumption shape, and it is verified by CI.
   truncation happen inside Yoga's measure callback, because the height has to be reserved before
   anything is painted), and `framework.scroll` (a clipped viewport: rows outside it are not emitted,
   the clip travels with every entry, the hit test respects it, and the offset moves the paint without
-  touching the layout).
+  touching the layout), `framework.keys` (keyed children keep their handles through a one-op reorder)
+  and `framework.focus` (click takes focus, Tab wraps, and a key capture-bubbles from the focused
+  node).
 - The window has two painters behind one `Renderer` interface. GDI is always built and is what the
   self-test asserts a pixel on; Skia is built only with `-DNODE_TEST_SKIA=ON` and the manifest's
   `skia` feature, and is where the font question is answered properly (DirectWrite, a preferred
@@ -99,10 +101,11 @@ application runtime, is a supported consumption shape, and it is verified by CI.
 - The shape is now versioned end to end: a later change that breaks `uv_run(UV_RUN_NOWAIT)`
   interleaving, `AddLinkedBinding`, the layout call, the per-environment state, the
   drain-before-next-frame ordering, or the op stream's encoding fails a case rather than a product.
-- The reconciler is index-based and keyless. A list that reorders pays for it, and the case says so
-  instead of pretending otherwise; a keyed diff is a change to `framework.js`, not to the contract.
-- Hover and press are native state, so they do not go through the reconciler at all. A future
-  feature that needs per-node state to change JavaScript's output (a tooltip, say) has to decide
-  deliberately which side owns it.
+- Lists whose children all carry a `key` are matched by key and emit moves; everything else is
+  positional. The choice is made per child list, so a static tree pays no bookkeeping and a real
+  list keeps its handles through a reorder.
+- Hover, press and focus are native state, so none of them goes through the reconciler; they paint
+  from the core and ask only for a repaint. Keyboard follows the pointer's capture-then-bubble walk,
+  and the window maps only the keys a framework needs (Tab, Enter, Space, Escape, arrows).
 - Adding the graphics leg is an additive change (a manifest feature plus an experimental leg), so
   the cost of skia's 26-package graph never lands on the blocking path by accident.

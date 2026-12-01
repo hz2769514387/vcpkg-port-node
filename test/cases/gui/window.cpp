@@ -65,6 +65,7 @@ struct App {
   v8::Global<v8::Function> frame_fn;
   v8::Global<v8::Function> pointer_fn;
   v8::Global<v8::Function> locale_fn;
+  v8::Global<v8::Function> key_fn;
   v8::Global<v8::Context> context;
 };
 
@@ -209,6 +210,49 @@ bool DeliverPointer(const char* type, int x, int y) {
   return result->IsBoolean() && result.As<v8::Boolean>()->Value();
 }
 
+// Only the keys a framework needs: Tab for focus order, Enter/Space for activation, Escape and the
+// arrows for the usual shortcuts. Everything else is left to the host.
+const char* KeyName(WPARAM key) {
+  switch (key) {
+    case VK_TAB:
+      return "Tab";
+    case VK_RETURN:
+      return "Enter";
+    case VK_SPACE:
+      return "Space";
+    case VK_ESCAPE:
+      return "Escape";
+    case VK_UP:
+      return "ArrowUp";
+    case VK_DOWN:
+      return "ArrowDown";
+    case VK_LEFT:
+      return "ArrowLeft";
+    case VK_RIGHT:
+      return "ArrowRight";
+    default:
+      return nullptr;
+  }
+}
+
+// `__gui_key(name, shift)` -> whether anything changed and a repaint is due.
+bool DeliverKey(const char* name, bool shift) {
+  if (g_app.key_fn.IsEmpty()) {
+    return false;
+  }
+  IsolateScope scope(g_app.isolate);
+  v8::Local<v8::Context> context = g_app.context.Get(g_app.isolate);
+  v8::Local<v8::Value> argv[2] = {v8::String::NewFromUtf8(g_app.isolate, name).ToLocalChecked(),
+                                  v8::Boolean::New(g_app.isolate, shift)};
+  v8::Local<v8::Value> result;
+  if (!g_app.key_fn.Get(g_app.isolate)
+           ->Call(context, context->Global(), 2, argv)
+           .ToLocal(&result)) {
+    return false;
+  }
+  return result->IsBoolean() && result.As<v8::Boolean>()->Value();
+}
+
 // `__gui_pointer('wheel', x, y, delta)` -> whether a scroll container consumed it.
 bool DeliverWheel(int x, int y, int delta) {
   if (g_app.pointer_fn.IsEmpty()) {
@@ -283,6 +327,16 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
       ScreenToClient(window, &point);
       const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
       if (DeliverWheel(point.x, point.y, delta)) {
+        if (RefreshDisplay()) {
+          Repaint(window);
+        }
+      }
+      return 0;
+    }
+    case WM_KEYDOWN: {
+      const char* name = KeyName(wparam);
+      if (name != nullptr) {
+        DeliverKey(name, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
         if (RefreshDisplay()) {
           Repaint(window);
         }
@@ -449,6 +503,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     g_app.frame_fn = take("__gui_frame");
     g_app.pointer_fn = take("__gui_pointer");
     g_app.locale_fn = take("__gui_locale");
+    g_app.key_fn = take("__gui_key");
   }
 
   if (g_app.self_test) {
@@ -457,6 +512,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     g_app.frame_fn.Reset();
     g_app.pointer_fn.Reset();
     g_app.locale_fn.Reset();
+    g_app.key_fn.Reset();
     node::Stop(setup->env());
     setup.reset();
     v8::V8::Dispose();

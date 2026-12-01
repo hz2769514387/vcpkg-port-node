@@ -79,6 +79,13 @@ globalThis.__gui_pointer = (type, x, y, delta = 0) => {
   return false;
 };
 
+// Keys change focus or fire a handler, both of which are core state rather than a tree diff.
+globalThis.__gui_key = (name, shift) => {
+  const handled = name === 'Tab' ? root.tab(shift) : root.key(name);
+  scrolling = scrolling || handled;
+  return handled;
+};
+
 // The renderer picks a preferred font family from this, before it starts falling back per glyph.
 globalThis.__gui_locale = () => state.locale;
 

@@ -13,9 +13,16 @@ const core = require('ui-native');
 
 const TEXT = '#text';
 
+// A keyed child is matched by key across renders; everything else is matched by position.
+function isKeyed(children) {
+  return children.length > 0 && children.every((child) => child.key !== undefined);
+}
+
 function h(tag, props, ...children) {
+  const key = props && props.key;
   return {
     tag,
+    key,
     props: props || {},
     children: children.flat(Infinity).filter((child) => child != null && child !== false)
       .map((child) => (typeof child === 'object' ? child : h(TEXT, { text: String(child) }))),
@@ -142,7 +149,7 @@ const PROPS = {
 };
 
 // The three colours a node can paint with, in the order the core's ColourSlot expects.
-const COLOURS = { color: 0, hoverColor: 1, pressColor: 2 };
+const COLOURS = { color: 0, hoverColor: 1, pressColor: 2, focusColor: 3 };
 
 function color(value) {
   if (typeof value === 'number') {
@@ -155,6 +162,11 @@ function color(value) {
   return (0xff000000 | parseInt(match[1], 16)) >>> 0;
 }
 
+// Handles come from the core, which is one per environment, so the counter is module-level: two
+// Roots in one process would otherwise both start at 2 and the second one's CREATE would collide
+// with the first one's tree.
+let nextHandle = 2;
+
 class Root {
   constructor(width, height) {
     this.width = width;
@@ -163,11 +175,12 @@ class Root {
     this.pending = null;
     this.dirty = false;
     this.flushes = 0;
-    this.nextId = 2;
     this.byId = new Map();
     // The scroll offset of each scroll container, in JavaScript. The core owns the value and clamps
     // it; keeping the last applied number here is what lets a wheel event be a delta.
     this.scroll = new Map();
+    // Tab order is tree order, gathered from the last rendering.
+    this.focusables = [];
   }
 
   // The application's half of a frame: describe the UI for this state. Nothing is sent to native
@@ -192,6 +205,7 @@ class Root {
     if (ops.count > 0) {
       core.apply(ops.bytes());
     }
+    this.collectFocusables();
     return { ops: ops.count, display: core.render(this.width, this.height) };
   }
 
@@ -215,6 +229,10 @@ class Root {
       }
       return;
     }
+    if (isKeyed(previous.children) && isKeyed(next.children) && next.children.length > 0) {
+      this.patchKeyed(next.id, previous.children, next.children, ops);
+      return;
+    }
     const common = Math.min(previous.children.length, next.children.length);
     for (let i = 0; i < common; i += 1) {
       this.patch(next.id, previous.children[i], next.children[i], ops, i);
@@ -228,9 +246,49 @@ class Root {
     }
   }
 
+  // Children with keys are matched by key, not by position - which is what makes a reordered list
+  // cost moves instead of recreations, and what keeps the handle behind a row (and its state, and
+  // its text cursor) when the list changes order. A node that moves is re-inserted at its new index;
+  // the core's INSERT already detaches before it attaches, so there is no separate MOVE op.
+  patchKeyed(parent, previous, next, ops) {
+    const byKey = new Map();
+    for (const child of previous) {
+      byKey.set(child.key, child);
+    }
+    // `order` mirrors the native child order as the ops are applied, which is how a move is noticed
+    // without asking the core where things are.
+    const order = previous.map((child) => child.id);
+    const kept = new Set();
+
+    for (let index = 0; index < next.length; index += 1) {
+      const child = next[index];
+      const match = byKey.get(child.key);
+      if (match === undefined) {
+        this.create(parent, child, ops, index);
+        order.splice(index, 0, child.id);
+        continue;
+      }
+      kept.add(child.key);
+      this.patch(parent, match, child, ops, index);
+      const at = order.indexOf(child.id);
+      if (at !== index) {
+        ops.insert(parent, index, child.id);
+        order.splice(at, 1);
+        order.splice(index, 0, child.id);
+      }
+    }
+
+    for (const child of previous) {
+      if (!kept.has(child.key)) {
+        ops.delete(child.id);
+        this.forget(child);
+      }
+    }
+  }
+
   create(parent, vnode, ops, index) {
-    const id = this.nextId;
-    this.nextId += 1;
+    const id = nextHandle;
+    nextHandle += 1;
     vnode.id = id;
     ops.create(id, vnode.tag === TEXT ? 1 : 0);
     this.byId.set(id, vnode);
@@ -298,6 +356,7 @@ class Root {
   down(x, y) {
     this.pressed = core.pointerDown(x, y);
     this.hovered = this.pressed;
+    this.focusAt(x, y);
     return this.pressed;
   }
 
@@ -314,6 +373,82 @@ class Root {
   press(x, y) {
     this.down(x, y);
     return this.up(x, y);
+  }
+
+  collectFocusables() {
+    const ids = [];
+    const walk = (vnode) => {
+      if (vnode === null || vnode === undefined) {
+        return;
+      }
+      if (vnode.props && vnode.props.focusable && vnode.id !== undefined) {
+        ids.push(vnode.id);
+      }
+      for (const child of vnode.children || []) {
+        walk(child);
+      }
+    };
+    walk(this.previous);
+    this.focusables = ids;
+  }
+
+  // Focus is a state in the core; this only decides which node deserves it.
+  focusAt(x, y) {
+    for (let id = core.hitTest(x, y); id !== 0; id = core.parent(id)) {
+      const vnode = this.byId.get(id);
+      if (vnode && vnode.props && vnode.props.focusable) {
+        return core.setFocus(id);
+      }
+    }
+    return false;
+  }
+
+  focused() {
+    return core.stats().focus;
+  }
+
+  // Tab walks the tree order, with wrap-around. Shift+Tab walks it backwards.
+  tab(shift = false) {
+    const ids = this.focusables;
+    if (ids.length === 0) {
+      return false;
+    }
+    const current = ids.indexOf(this.focused());
+    const next = (current + (shift ? -1 : 1) + ids.length) % ids.length;
+    return core.setFocus(ids[next]);
+  }
+
+  // A key is dispatched from the focused node up, capture first and bubble second - the same walk
+  // a pointer takes, so a container can own the shortcuts for everything in it.
+  key(name) {
+    const target = this.focused();
+    if (target === 0) {
+      return false;
+    }
+    const chain = [];
+    for (let id = target; id !== 0; id = core.parent(id)) {
+      chain.push(id);
+    }
+    let handled = false;
+    for (const id of chain.slice().reverse()) {
+      const vnode = this.byId.get(id);
+      const handler = vnode && vnode.props && vnode.props.onKeyDownCapture;
+      if (handler) {
+        handler({ key: name, target });
+        handled = true;
+      }
+    }
+    for (const id of chain) {
+      const vnode = this.byId.get(id);
+      const handler = vnode && vnode.props && vnode.props.onKeyDown;
+      if (handler) {
+        handled = true;
+        if (handler({ key: name, target }) === true) {
+          break;
+        }
+      }
+    }
+    return handled;
   }
 
   // The hit test on its own, for a case that wants to ask "what is under this point" without

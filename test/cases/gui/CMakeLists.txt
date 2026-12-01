@@ -164,6 +164,24 @@ set_tests_properties(framework.text PROPERTIES
   TIMEOUT 180
   LABELS "smoke")
 
+# --- focus and keyboard ---------------------------------------------------------------------------
+# A clicked row takes focus, Tab walks the tree and wraps, and a key reaches the focused row with a
+# capture phase on the way down and a bubble phase back up - the same walk the pointer uses.
+add_test(NAME framework.focus COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/focus.js" 1)
+set_tests_properties(framework.focus PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: focus clicked row b, Tab wrapped to row a"
+  TIMEOUT 180
+  LABELS "smoke")
+
+# --- keyed children -------------------------------------------------------------------------------
+# A reordered list has to move rows, not rebuild them: matched by key, the diff emits moves, the
+# handles survive, and the painted order follows the new one.
+add_test(NAME framework.keys COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/keys.js" 1)
+set_tests_properties(framework.keys PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: keys moved 3 rows with [0-9]+ op and kept their handles"
+  TIMEOUT 180
+  LABELS "smoke")
+
 # --- scrolling and clipping -----------------------------------------------------------------------
 # A viewport over taller content: rows outside it are not painted, the clip travels with each entry,
 # the hit test respects it, and scrolling is a paint offset that changes no layout.
@@ -174,7 +192,7 @@ set_tests_properties(framework.scroll PROPERTIES
   LABELS "smoke")
 
 set_tests_properties(framework.mount framework.update framework.events framework.protocol
-  framework.i18n framework.text framework.scroll
+  framework.i18n framework.text framework.scroll framework.keys framework.focus
   PROPERTIES FAIL_REGULAR_EXPRESSION
     "gui: assertion failed|gui: expected [0-9]+ frames|gui: the script never finished")
 
