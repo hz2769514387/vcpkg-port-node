@@ -20,10 +20,11 @@ set(_fixed_file "${WORK}/descriptor-redirected.txt")
 file(REMOVE "${_trap_file}" "${_fixed_file}")
 
 # 1. The trap: descriptors closed, then a file opened - which takes descriptor 1.
+# REDIRECT is not passed at all in this run: an empty value survives as an empty variable on some
+# platforms and is dropped on others, and the trap has to be the same arrangement everywhere.
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -E env
           "GUI_DESCRIPTOR_SENTINEL=${_trap_file}"
-          "GUI_DESCRIPTOR_REDIRECT="
           "${EXE}" "${SCRIPT}" 1
   RESULT_VARIABLE _trap_rc
   OUTPUT_QUIET ERROR_QUIET)

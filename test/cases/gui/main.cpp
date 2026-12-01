@@ -90,6 +90,10 @@ bool ReadGlobal(v8::Local<v8::Context> context, v8::Isolate* isolate, const char
 //                                             descriptor 1, so every write lands in that file
 //   GUI_DESCRIPTOR_SENTINEL=<path> + REDIRECT point 1 and 2 at NUL first, which is the fix
 //
+// REDIRECT counts only when it has a value: `cmake -E env VAR=` keeps VAR as an empty string on
+// Linux and drops it on Windows, so a presence test made the two runs identical on one platform and
+// different on the other - which is how this case first failed, on the Linux leg only.
+//
 // Both runs are expected to exit 0 and finish their frames. Only the file differs, and the driver
 // in `check_descriptors.cmake` is what asserts that.
 constexpr const char* kSentinelEnv = "GUI_DESCRIPTOR_SENTINEL";
@@ -103,7 +107,8 @@ void ApplyDescriptorArrangement() {
 #ifdef _WIN32
   _close(1);
   _close(2);
-  if (std::getenv(kRedirectEnv) != nullptr) {
+  const char* redirect = std::getenv(kRedirectEnv);
+  if (redirect != nullptr && redirect[0] != '\0') {
     std::freopen("NUL", "w", stdout);
     std::freopen("NUL", "w", stderr);
   }
@@ -113,7 +118,8 @@ void ApplyDescriptorArrangement() {
 #else
   close(1);
   close(2);
-  if (std::getenv(kRedirectEnv) != nullptr) {
+  const char* redirect = std::getenv(kRedirectEnv);
+  if (redirect != nullptr && redirect[0] != '\0') {
     std::freopen("/dev/null", "w", stdout);
     std::freopen("/dev/null", "w", stderr);
   }
