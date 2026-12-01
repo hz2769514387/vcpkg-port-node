@@ -318,6 +318,11 @@ configure costs tens of minutes.
 
 ## 10. A GUI host: one process, one clock
 
+For a project to copy rather than read, `examples/gui/` is this section as code: the same nine files
+the cases execute, with a standalone CMakeLists and a README that says how to build them. The two
+copies are compared byte-for-byte by `tools/check_gui_example.py` in lint, so the example cannot
+become a version the tests no longer cover.
+
 A UI toolkit is the shape this port exists for, and it is different from every recipe above in one
 way: the host owns the main thread and the frame clock, and Node.js is the application runtime
 inside it, not the program. `test/cases/gui` is the working version of this section - one

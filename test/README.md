@@ -291,6 +291,9 @@ ctest --test-dir build/x64-windows-static -C Release -LE node-suite --output-on-
 
 ## Running the GUI demo
 
+The source this case executes is also published as a project to copy at `examples/gui/`; lint keeps
+the nine shared files byte-identical.
+
 `cases/gui` builds a window, not only a test. It is the same framework the cases assert - a retained
 tree in C++ driven by an op stream, a reconciler in JavaScript, capture/bubble events - with a Win32
 message loop standing in for the test's synthetic clock. Click the blue box: the handler runs, the
