@@ -128,7 +128,18 @@ class Ops {
 
 // Prop ids, mirrored from core.cpp. A name lookup per property per frame is the cost the wire format
 // exists to avoid.
-const PROPS = { width: 1, height: 2, flexGrow: 3, padding: 4, gap: 5, direction: 7, maxLines: 8 };
+const PROPS = {
+  width: 1,
+  height: 2,
+  flexGrow: 3,
+  padding: 4,
+  gap: 5,
+  direction: 7,
+  maxLines: 8,
+  scrollY: 9,
+  clip: 10,
+  minHeight: 11,
+};
 
 // The three colours a node can paint with, in the order the core's ColourSlot expects.
 const COLOURS = { color: 0, hoverColor: 1, pressColor: 2 };
@@ -154,6 +165,9 @@ class Root {
     this.flushes = 0;
     this.nextId = 2;
     this.byId = new Map();
+    // The scroll offset of each scroll container, in JavaScript. The core owns the value and clamps
+    // it; keeping the last applied number here is what lets a wheel event be a delta.
+    this.scroll = new Map();
   }
 
   // The application's half of a frame: describe the UI for this state. Nothing is sent to native
@@ -300,6 +314,28 @@ class Root {
   press(x, y) {
     this.down(x, y);
     return this.up(x, y);
+  }
+
+  // The hit test on its own, for a case that wants to ask "what is under this point" without
+  // delivering anything.
+  at(x, y) {
+    return core.hitTest(x, y);
+  }
+
+  // A wheel is a gesture, not a frame: it finds the nearest scrolling ancestor and moves its offset,
+  // which is a number the core clamps against the layout it already has. No op stream, no diff -
+  // the next paint uses the new offset.
+  wheel(x, y, delta) {
+    const target = core.hitTest(x, y);
+    for (let id = target; id !== 0; id = core.parent(id)) {
+      const vnode = this.byId.get(id);
+      if (vnode && vnode.props && vnode.props.scrollable) {
+        const applied = core.setScroll(id, (this.scroll.get(id) || 0) + delta);
+        this.scroll.set(id, applied);
+        return true;
+      }
+    }
+    return false;
   }
 
   // The walk itself: native hit test, then up the tree, where the handlers live.

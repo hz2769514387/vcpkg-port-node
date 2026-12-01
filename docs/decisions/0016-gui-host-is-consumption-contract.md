@@ -69,7 +69,9 @@ application runtime, is a supported consumption shape, and it is verified by CI.
   list, and a Chinese label is measured in terminal cells - 48 px for three wide characters - rather
   than in UTF-8 bytes, which is what the first metric did), and `framework.text` (wrapping and
   truncation happen inside Yoga's measure callback, because the height has to be reserved before
-  anything is painted).
+  anything is painted), and `framework.scroll` (a clipped viewport: rows outside it are not emitted,
+  the clip travels with every entry, the hit test respects it, and the offset moves the paint without
+  touching the layout).
 - The window has two painters behind one `Renderer` interface. GDI is always built and is what the
   self-test asserts a pixel on; Skia is built only with `-DNODE_TEST_SKIA=ON` and the manifest's
   `skia` feature, and is where the font question is answered properly (DirectWrite, a preferred

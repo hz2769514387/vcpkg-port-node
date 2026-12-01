@@ -28,6 +28,10 @@ struct DrawCommand {
   uint32_t argb = 0xFF000000;   // the colour the framework chose: 0xAARRGGBB
   bool fills = true;            // a rectangle, or text inside the box
   std::vector<std::wstring> lines;  // already wrapped by the core, one entry per line
+  // The region this command may paint inside. Set for anything under a clipping container - a
+  // scrolled list, a modal - and empty for everything else.
+  bool has_clip = false;
+  RECT clip{};
 };
 
 class Renderer {

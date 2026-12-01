@@ -17,6 +17,9 @@ setLocale(state, 'zh-CN');
 let version = 0;
 let shown = -1;
 let painted = '';
+// A wheel moves a paint offset without touching the tree, so the next frame has to rebuild the
+// display list even though the diff is empty - same reason the pointer signature exists.
+let scrolling = false;
 
 function pointerSignature() {
   const stats = root.stats();
@@ -36,6 +39,11 @@ globalThis.__gui_frame = (width, height) => {
     painted = pointerSignature();
     return frame.display;
   }
+  if (scrolling) {
+    scrolling = false;
+    painted = pointerSignature();
+    return root.repaint();
+  }
   // A repaint without a diff: the pointer state changed, so the colours did.
   const now = pointerSignature();
   if (now !== painted) {
@@ -46,7 +54,7 @@ globalThis.__gui_frame = (width, height) => {
 };
 
 // type: 'move' | 'down' | 'up'. -> whether a handler ran (only a click can).
-globalThis.__gui_pointer = (type, x, y) => {
+globalThis.__gui_pointer = (type, x, y, delta = 0) => {
   if (type === 'move') {
     root.move(x, y);
     return false;
@@ -61,6 +69,12 @@ globalThis.__gui_pointer = (type, x, y) => {
       version += 1;
     }
     return result.handled;
+  }
+  if (type === 'wheel') {
+    // `delta` is the raw wheel delta; a notch is 120 units, and the demo scrolls one line per notch.
+    const handled = root.wheel(x, y, delta / 120 * 16);
+    scrolling = scrolling || handled;
+    return handled;
   }
   return false;
 };

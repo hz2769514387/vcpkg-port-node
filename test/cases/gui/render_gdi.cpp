@@ -60,10 +60,18 @@ class GdiRenderer final : public Renderer {
     HGDIOBJ previous_font = SelectObject(memory_, GetStockObject(DEFAULT_GUI_FONT));
     SetBkMode(memory_, TRANSPARENT);
     for (const DrawCommand& command : commands) {
+      const int saved = command.has_clip ? SaveDC(memory_) : 0;
+      if (command.has_clip) {
+        IntersectClipRect(memory_, command.clip.left, command.clip.top, command.clip.right,
+                          command.clip.bottom);
+      }
       if (command.fills) {
         HBRUSH brush = CreateSolidBrush(ToColorRef(command.argb));
         FillRect(memory_, &command.box, brush);
         DeleteObject(brush);
+        if (command.has_clip) {
+          RestoreDC(memory_, saved);
+        }
         continue;
       }
       SetTextColor(memory_, IsDark(command.argb) ? RGB(240, 240, 240) : RGB(20, 20, 20));
@@ -74,6 +82,9 @@ class GdiRenderer final : public Renderer {
         box.bottom = y + 16;
         DrawTextW(memory_, line.c_str(), -1, &box, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
         y += 16;
+      }
+      if (command.has_clip) {
+        RestoreDC(memory_, saved);
       }
     }
     SelectObject(memory_, previous_font);

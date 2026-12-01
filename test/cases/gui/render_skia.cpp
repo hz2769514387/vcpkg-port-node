@@ -120,6 +120,12 @@ class SkiaRenderer final : public Renderer {
     SkPaint paint;
 
     for (const DrawCommand& command : commands) {
+      if (command.has_clip) {
+        canvas->save();
+        canvas->clipRect(SkRect::MakeLTRB(
+            static_cast<float>(command.clip.left), static_cast<float>(command.clip.top),
+            static_cast<float>(command.clip.right), static_cast<float>(command.clip.bottom)));
+      }
       const SkRect rect = SkRect::MakeLTRB(static_cast<float>(command.box.left),
                                            static_cast<float>(command.box.top),
                                            static_cast<float>(command.box.right),
@@ -128,6 +134,9 @@ class SkiaRenderer final : public Renderer {
         paint.setColor(command.argb);
         paint.setStyle(SkPaint::kFill_Style);
         canvas->drawRect(rect, paint);
+        if (command.has_clip) {
+          canvas->restore();
+        }
         continue;
       }
       if (command.lines.empty()) {
@@ -138,6 +147,9 @@ class SkiaRenderer final : public Renderer {
       for (const std::wstring& wide : command.lines) {
         DrawLine(canvas, WideToUtf8(wide), static_cast<float>(command.box.left), y, locale, paint);
         y += 16.0f;
+      }
+      if (command.has_clip) {
+        canvas->restore();
       }
     }
   }

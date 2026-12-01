@@ -64,6 +64,9 @@ enum Prop : uint8_t {
   kColor = 6,
   kDirection = 7,
   kMaxLines = 8,
+  kScrollY = 9,
+  kClip = 10,
+  kMinHeight = 11,
 };
 
 // The COLOR op carries which colour it sets: the base one, the one for a pointer over the node, or
@@ -111,6 +114,11 @@ struct Node {
   uint32_t hover_color = 0;
   uint32_t press_color = 0;
   uint32_t max_lines = 0;  // 0 = as many as it takes, 1 = truncate with an ellipsis
+  // Scrolling is a paint-time offset, not a layout input: the children keep the positions the
+  // layout engine gave them, and the viewport moves over them. `clip` is what makes the part
+  // outside the box disappear - in the display list, in the hit test and in both painters.
+  float scroll_y = 0;
+  bool clip = false;
   std::string text;
   std::vector<uint32_t> children;
   YGNodeRef yoga = nullptr;
@@ -502,6 +510,18 @@ void ApplyProp(Node& node, Prop prop, float value) {
       // The number of lines changes the measured size, not just the paint.
       YGNodeMarkDirty(node.yoga);
       break;
+    case kScrollY:
+      node.scroll_y = value;
+      break;
+    case kClip:
+      node.clip = value != 0.0f;
+      break;
+    case kMinHeight:
+      // The flexbox escape hatch: a flex child's default minimum is its content, so a scrolling
+      // panel inside a column refuses to be shorter than what it scrolls. `minHeight: 0` is what
+      // lets the viewport win, and every real UI needs it.
+      YGNodeStyleSetMinHeight(node.yoga, value);
+      break;
   }
 }
 
@@ -729,14 +749,71 @@ napi_value Apply(napi_env env, napi_callback_info info) {
 // Yoga's layout values are relative to the parent's border box, so the walk carries the parent's
 // absolute origin down with it. Everything JavaScript sees - and everything the hit test compares
 // against - is in one coordinate space, the window's.
+// A region the paint may not leave. Empty (`active == false`) for everything that is not inside a
+// clipping container, which is what the display list carries as "no clip at all".
+struct ClipRect {
+  bool active = false;
+  float left = 0;
+  float top = 0;
+  float right = 0;
+  float bottom = 0;
+};
+
+ClipRect Intersect(const ClipRect& outer, float left, float top, float right, float bottom) {
+  if (!outer.active) {
+    return ClipRect{true, left, top, right, bottom};
+  }
+  ClipRect result;
+  result.active = true;
+  result.left = outer.left > left ? outer.left : left;
+  result.top = outer.top > top ? outer.top : top;
+  result.right = outer.right < right ? outer.right : right;
+  result.bottom = outer.bottom < bottom ? outer.bottom : bottom;
+  return result;
+}
+
+bool Visible(const ClipRect& clip, float left, float top, float right, float bottom) {
+  if (!clip.active) {
+    return true;
+  }
+  return left < clip.right && right > clip.left && top < clip.bottom && bottom > clip.top;
+}
+
+napi_value ClipObject(napi_env env, const ClipRect& clip) {
+  napi_value object;
+  napi_create_object(env, &object);
+  const char* keys[] = {"x", "y", "width", "height"};
+  const double values[] = {clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top};
+  for (int i = 0; i < 4; ++i) {
+    napi_value number;
+    napi_create_double(env, values[i], &number);
+    napi_set_named_property(env, object, keys[i], number);
+  }
+  return object;
+}
+
+// Walks the tree in draw order, appending one object per node that has a layout box.
+//
+// Yoga's layout values are relative to the parent's border box, so the walk carries the parent's
+// absolute origin down with it; a scrolling node subtracts its offset from that origin for its
+// children only, and a clipping node narrows the rectangle everything under it is confined to.
+// Entries whose box misses the clip are not emitted at all: a renderer should not have to discover
+// that a row is off-screen.
 void Collect(napi_env env, Core& core, uint32_t id, napi_value out, uint32_t* index, float origin_x,
-             float origin_y) {
+             float origin_y, const ClipRect& clip) {
   auto it = core.nodes.find(id);
   if (it == core.nodes.end()) {
     return;
   }
   Node& node = it->second;
   if (node.yoga != nullptr && id != core.root) {
+    const float x = origin_x + YGNodeLayoutGetLeft(node.yoga);
+    const float y = origin_y + YGNodeLayoutGetTop(node.yoga);
+    const float width = YGNodeLayoutGetWidth(node.yoga);
+    const float height = YGNodeLayoutGetHeight(node.yoga);
+    if (!Visible(clip, x, y, x + width, y + height)) {
+      return;
+    }
     napi_value box;
     napi_create_object(env, &box);
     napi_value handle;
@@ -773,23 +850,33 @@ void Collect(napi_env env, Core& core, uint32_t id, napi_value out, uint32_t* in
       }
       napi_set_named_property(env, box, "lines", array);
     }
-    const float x = origin_x + YGNodeLayoutGetLeft(node.yoga);
-    const float y = origin_y + YGNodeLayoutGetTop(node.yoga);
     const char* keys[] = {"x", "y", "width", "height"};
-    const float values[] = {x, y, YGNodeLayoutGetWidth(node.yoga), YGNodeLayoutGetHeight(node.yoga)};
+    const float values[] = {x, y, width, height};
     for (int i = 0; i < 4; ++i) {
       napi_value number;
       napi_create_double(env, values[i], &number);
       napi_set_named_property(env, box, keys[i], number);
     }
+    if (clip.active) {
+      napi_set_named_property(env, box, "clip", ClipObject(env, clip));
+    }
     napi_set_element(env, out, (*index)++, box);
   }
-  const float child_x = origin_x + YGNodeLayoutGetLeft(node.yoga);
-  const float child_y = origin_y + YGNodeLayoutGetTop(node.yoga);
+
+  const float box_x = origin_x + YGNodeLayoutGetLeft(node.yoga);
+  const float box_y = origin_y + YGNodeLayoutGetTop(node.yoga);
+  ClipRect child_clip = clip;
+  if (node.clip) {
+    child_clip = Intersect(clip, box_x, box_y, box_x + YGNodeLayoutGetWidth(node.yoga),
+                           box_y + YGNodeLayoutGetHeight(node.yoga));
+  }
+  const float child_x = box_x;
+  const float child_y = box_y - node.scroll_y;
   for (uint32_t child : node.children) {
-    Collect(env, core, child, out, index, child_x, child_y);
+    Collect(env, core, child, out, index, child_x, child_y, child_clip);
   }
 }
+
 
 // ui.render(width, height) -> [{ id, x, y, width, height, color }, ...] in draw order
 napi_value Render(napi_env env, napi_callback_info info) {
@@ -823,35 +910,70 @@ napi_value Render(napi_env env, napi_callback_info info) {
   napi_value out;
   napi_create_array(env, &out);
   uint32_t index = 0;
-  Collect(env, *core, core->root, out, &index, 0.0f, 0.0f);
+  Collect(env, *core, core->root, out, &index, 0.0f, 0.0f, ClipRect{});
   return out;
 }
 
-bool Contains(YGNodeRef node, float origin_x, float origin_y, float x, float y) {
-  const float left = origin_x + YGNodeLayoutGetLeft(node);
-  const float top = origin_y + YGNodeLayoutGetTop(node);
-  return x >= left && x < left + YGNodeLayoutGetWidth(node) && y >= top &&
-         y < top + YGNodeLayoutGetHeight(node);
-}
-
-uint32_t HitTest(Core& core, uint32_t id, float origin_x, float origin_y, float x, float y) {
+// Hit testing walks the same tree the display list does, with the same two adjustments: a clipping
+// node confines what can be hit below it, and a scrolling node shifts its children up. A point
+// outside a viewport hits nothing inside it, which is the difference between a scroll container and
+// a very tall stack of rows that happen to be invisible.
+uint32_t HitTest(Core& core, uint32_t id, float origin_x, float origin_y, const ClipRect& clip,
+                 float x, float y) {
   auto it = core.nodes.find(id);
-  if (it == core.nodes.end()) {
+  if (it == core.nodes.end() || it->second.yoga == nullptr) {
     return 0;
   }
-  const float child_x = origin_x + YGNodeLayoutGetLeft(it->second.yoga);
-  const float child_y = origin_y + YGNodeLayoutGetTop(it->second.yoga);
+  Node& node = it->second;
+  const float box_x = origin_x + YGNodeLayoutGetLeft(node.yoga);
+  const float box_y = origin_y + YGNodeLayoutGetTop(node.yoga);
+  const float width = YGNodeLayoutGetWidth(node.yoga);
+  const float height = YGNodeLayoutGetHeight(node.yoga);
+  if (!Visible(clip, box_x, box_y, box_x + width, box_y + height)) {
+    return 0;
+  }
+
+  const ClipRect child_clip =
+      node.clip ? Intersect(clip, box_x, box_y, box_x + width, box_y + height) : clip;
+  const float child_y = box_y - node.scroll_y;
+
   // Last child first: the tree is drawn in order, so the topmost hit is the one a user expects.
-  for (auto child = it->second.children.rbegin(); child != it->second.children.rend(); ++child) {
-    const uint32_t hit = HitTest(core, *child, child_x, child_y, x, y);
+  for (auto child = node.children.rbegin(); child != node.children.rend(); ++child) {
+    const uint32_t hit = HitTest(core, *child, box_x, child_y, child_clip, x, y);
     if (hit != 0) {
       return hit;
     }
   }
-  if (it->second.yoga != nullptr && Contains(it->second.yoga, origin_x, origin_y, x, y)) {
-    return id;
+  const bool inside = x >= box_x && x < box_x + width && y >= box_y && y < box_y + height;
+  if (!inside) {
+    return 0;
   }
-  return 0;
+  if (clip.active &&
+      (x < clip.left || x >= clip.right || y < clip.top || y >= clip.bottom)) {
+    return 0;
+  }
+  return id;
+}
+
+// How tall the content of a scrolling node is, measured from the layout it already has: the bottom
+// edge of the lowest child. The viewport is the node's own height, so the scroll range is the
+// difference - and it is the only place that arithmetic has to live.
+float ContentHeight(Core& core, uint32_t id) {
+  auto it = core.nodes.find(id);
+  if (it == core.nodes.end()) {
+    return 0;
+  }
+  float bottom = 0;
+  for (uint32_t child_id : it->second.children) {
+    auto child = core.nodes.find(child_id);
+    if (child == core.nodes.end() || child->second.yoga == nullptr) {
+      continue;
+    }
+    const float edge =
+        YGNodeLayoutGetTop(child->second.yoga) + YGNodeLayoutGetHeight(child->second.yoga);
+    bottom = edge > bottom ? edge : bottom;
+  }
+  return bottom;
 }
 
 // ui.hitTest(x, y) -> handle of the deepest node under the point, 0 for none
@@ -872,8 +994,10 @@ napi_value HitTestFn(napi_env env, napi_callback_info info) {
     napi_get_value_double(env, argv[1], &y);
   }
   napi_value result;
-  napi_create_uint32(env, HitTest(*core, core->root, 0.0f, 0.0f, static_cast<float>(x),
-                                  static_cast<float>(y)), &result);
+  napi_create_uint32(env,
+                     HitTest(*core, core->root, 0.0f, 0.0f, ClipRect{}, static_cast<float>(x),
+                             static_cast<float>(y)),
+                     &result);
   return result;
 }
 
@@ -940,7 +1064,7 @@ napi_value PointerMove(napi_env env, napi_callback_info info) {
   if (argc > 1) {
     napi_get_value_double(env, argv[1], &y);
   }
-  const uint32_t hit = HitTest(*core, core->root, 0.0f, 0.0f, static_cast<float>(x),
+  const uint32_t hit = HitTest(*core, core->root, 0.0f, 0.0f, ClipRect{}, static_cast<float>(x),
                                static_cast<float>(y));
   const bool changed = hit != core->hover_id;
   core->hover_id = hit;
@@ -965,7 +1089,7 @@ napi_value PointerDown(napi_env env, napi_callback_info info) {
   if (argc > 1) {
     napi_get_value_double(env, argv[1], &y);
   }
-  const uint32_t hit = HitTest(*core, core->root, 0.0f, 0.0f, static_cast<float>(x),
+  const uint32_t hit = HitTest(*core, core->root, 0.0f, 0.0f, ClipRect{}, static_cast<float>(x),
                                static_cast<float>(y));
   core->pressed_id = hit;
   core->hover_id = hit;
@@ -988,6 +1112,59 @@ napi_value PointerUp(napi_env env, napi_callback_info) {
   return result;
 }
 
+// ui.contentHeight(id) -> the bottom edge of the lowest child, in the node's own coordinates.
+napi_value ContentHeightFn(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  uint32_t id = 0;
+  if (argc < 1 || napi_get_value_uint32(env, argv[0], &id) != napi_ok) {
+    return Throw(env, "E_ARGS", "contentHeight(id)");
+  }
+  napi_value result;
+  napi_create_double(env, ContentHeight(*core, id), &result);
+  return result;
+}
+
+// ui.setScroll(id, value) -> the value that was applied, clamped to [0, content - viewport].
+//
+// A wheel is a gesture, not a frame: it does not go through the op stream, because there is nothing
+// to diff - one number changes and the next paint uses it. Clamping lives here because this is where
+// the layout that decides the range already is.
+napi_value SetScrollFn(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  uint32_t id = 0;
+  double requested = 0;
+  if (argc < 2 || napi_get_value_uint32(env, argv[0], &id) != napi_ok ||
+      napi_get_value_double(env, argv[1], &requested) != napi_ok) {
+    return Throw(env, "E_ARGS", "setScroll(id, value)");
+  }
+  auto it = core->nodes.find(id);
+  if (it == core->nodes.end() || it->second.yoga == nullptr) {
+    return Throw(env, "E_OPS", "setScroll on an unknown handle");
+  }
+  const float viewport = YGNodeLayoutGetHeight(it->second.yoga);
+  const float content = ContentHeight(*core, id);
+  const float maximum = content > viewport ? content - viewport : 0.0f;
+  float value = static_cast<float>(requested);
+  value = value < 0.0f ? 0.0f : value;
+  value = value > maximum ? maximum : value;
+  it->second.scroll_y = value;
+  napi_value result;
+  napi_create_double(env, value, &result);
+  return result;
+}
+
 napi_value Init(napi_env env, napi_value exports) {
   InitCore(env);
   struct {
@@ -998,6 +1175,7 @@ napi_value Init(napi_env env, napi_value exports) {
       {"hitTest", HitTestFn},     {"stats", Stats},
       {"parent", ParentFn},       {"pointerMove", PointerMove},
       {"pointerDown", PointerDown}, {"pointerUp", PointerUp},
+      {"contentHeight", ContentHeightFn}, {"setScroll", SetScrollFn},
   };
   for (const auto& entry : functions) {
     napi_value fn;

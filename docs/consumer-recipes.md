@@ -446,6 +446,20 @@ punctuation that may not start a line, and an ellipsis when a single-line label 
 display list hands the renderer the lines the engine decided on, plus the width those lines measure,
 because a stretched text node's box is the container's width and its glyphs are not.
 
+**Scrolling is a paint offset, not a layout input.** A scroll container has a definite viewport, a
+`clip` flag and a `scrollY` offset; its children keep the positions the layout engine gave them, and
+the offset moves the paint. Three layers have to agree, and `framework.scroll` asserts all three: the
+display list does not emit rows outside the viewport and stamps the clip rectangle on the ones it
+does, the hit test walks the same offset and refuses points outside the clip, and nothing in the
+layout changes when the offset moves (the node count and every height stay put). The offset is
+clamped in the core, which is the only place that knows both the content height and the viewport -
+the wheel handler just asks for a delta.
+
+Two flexbox facts that bite here, both now used by the demo: a scrolling panel needs a **definite**
+viewport height, because a column otherwise sizes itself to the content it is supposed to clip; and a
+flex child's default minimum is its content, so `minHeight: 0` is what lets a child be shorter than
+what it holds. Without either, the panel grows to 1042 px inside a 600 px window - measured.
+
 **Two painters, one display list.** The window draws through a `Renderer`: GDI always, Skia when the
 project is configured with `-DNODE_TEST_SKIA=ON` and the manifest's `skia` feature is installed. The
 Skia backend is the one that answers the font question properly: `SkFontMgr_New_DirectWrite()` gives

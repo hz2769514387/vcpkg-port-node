@@ -146,6 +146,18 @@ bool RefreshDisplay() {
                    static_cast<LONG>(y + h)};
     command.argb = static_cast<uint32_t>(Property(context, g_app.isolate, box, "color"));
 
+    v8::Local<v8::Value> clip;
+    if (box->Get(context, v8::String::NewFromUtf8Literal(g_app.isolate, "clip")).ToLocal(&clip) &&
+        clip->IsObject()) {
+      v8::Local<v8::Object> region = clip.As<v8::Object>();
+      const double left = Property(context, g_app.isolate, region, "x");
+      const double top = Property(context, g_app.isolate, region, "y");
+      command.clip = {static_cast<LONG>(left), static_cast<LONG>(top),
+                      static_cast<LONG>(left + Property(context, g_app.isolate, region, "width")),
+                      static_cast<LONG>(top + Property(context, g_app.isolate, region, "height"))};
+      command.has_clip = true;
+    }
+
     v8::Local<v8::Value> lines;
     if (box->Get(context, v8::String::NewFromUtf8Literal(g_app.isolate, "lines")).ToLocal(&lines) &&
         lines->IsArray()) {
@@ -191,6 +203,26 @@ bool DeliverPointer(const char* type, int x, int y) {
   v8::Local<v8::Value> result;
   if (!g_app.pointer_fn.Get(g_app.isolate)
            ->Call(context, context->Global(), 3, argv)
+           .ToLocal(&result)) {
+    return false;
+  }
+  return result->IsBoolean() && result.As<v8::Boolean>()->Value();
+}
+
+// `__gui_pointer('wheel', x, y, delta)` -> whether a scroll container consumed it.
+bool DeliverWheel(int x, int y, int delta) {
+  if (g_app.pointer_fn.IsEmpty()) {
+    return false;
+  }
+  IsolateScope scope(g_app.isolate);
+  v8::Local<v8::Context> context = g_app.context.Get(g_app.isolate);
+  v8::Local<v8::Value> argv[4] = {
+      v8::String::NewFromUtf8(g_app.isolate, "wheel").ToLocalChecked(),
+      v8::Integer::New(g_app.isolate, x), v8::Integer::New(g_app.isolate, y),
+      v8::Integer::New(g_app.isolate, delta)};
+  v8::Local<v8::Value> result;
+  if (!g_app.pointer_fn.Get(g_app.isolate)
+           ->Call(context, context->Global(), 4, argv)
            .ToLocal(&result)) {
     return false;
   }
@@ -245,6 +277,18 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         Repaint(window);
       }
       return 0;
+    case WM_MOUSEWHEEL: {
+      // WM_MOUSEWHEEL reports the cursor in screen coordinates, unlike the button messages.
+      POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      ScreenToClient(window, &point);
+      const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
+      if (DeliverWheel(point.x, point.y, delta)) {
+        if (RefreshDisplay()) {
+          Repaint(window);
+        }
+      }
+      return 0;
+    }
     case WM_LBUTTONUP:
       if (DeliverPointer("up", GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam))) {
         g_app.clicks += 1;

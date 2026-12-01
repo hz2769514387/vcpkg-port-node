@@ -89,7 +89,7 @@ function view(state) {
         }),
       h(TEXT, { text: count })),
     h('view',
-      { direction: 1, flexGrow: 1, gap: 10, color: '#181818' },
+      { direction: 1, flexGrow: 1, gap: 10, minHeight: 0, color: '#181818' },
       h('view',
         { direction: 0, flexGrow: 1, gap: 6, color: '#141414' },
         state.items.map((label, index) => h('view', {
@@ -104,10 +104,19 @@ function view(state) {
           width: 160,
           padding: 8,
           gap: 6,
+          minHeight: 0,
           color: '#282828',
           onPress: handlers.cycleLocale(state),
         },
-        h(TEXT, { text: messages.note }))));
+        // A scroll container: the lines are taller than the panel, the panel clips them, and the
+        // wheel moves the offset. Nothing in the layout changes when it scrolls.
+        h('view',
+          // A definite viewport: without it the column sizes itself to the content it is supposed
+          // to clip, which is the flexbox minimum-content rule biting from the other side.
+          { direction: 0, height: 480, gap: 6, minHeight: 0, clip: true, scrollable: true },
+          Array.from({ length: 12 }, (item, index) => h(TEXT, {
+            text: `${index + 1}. ${messages.note}`,
+          }))))));
 }
 
 module.exports = { MESSAGES, initialState, setLocale, view };

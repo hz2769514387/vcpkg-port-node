@@ -164,8 +164,17 @@ set_tests_properties(framework.text PROPERTIES
   TIMEOUT 180
   LABELS "smoke")
 
+# --- scrolling and clipping -----------------------------------------------------------------------
+# A viewport over taller content: rows outside it are not painted, the clip travels with each entry,
+# the hit test respects it, and scrolling is a paint offset that changes no layout.
+add_test(NAME framework.scroll COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/scroll.js" 1)
+set_tests_properties(framework.scroll PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: scroll painted 7 of 20 rows"
+  TIMEOUT 180
+  LABELS "smoke")
+
 set_tests_properties(framework.mount framework.update framework.events framework.protocol
-  framework.i18n framework.text
+  framework.i18n framework.text framework.scroll
   PROPERTIES FAIL_REGULAR_EXPRESSION
     "gui: assertion failed|gui: expected [0-9]+ frames|gui: the script never finished")
 
