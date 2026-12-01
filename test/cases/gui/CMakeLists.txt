@@ -147,6 +147,37 @@ set_tests_properties(framework.mount framework.update framework.events framework
 
 node_test_runtime_libs(gui_app)
 
+
+# --- the window -----------------------------------------------------------------------------------
+#
+# The demo a person runs. The same framework, the same app, one more consumer of the frame: a Win32
+# window whose message loop is the clock. WM_LBUTTONDOWN becomes `root.press`, WM_SIZE re-lays out,
+# WM_PAINT draws the display list. The self-test runs the same binary with a hidden window, posts a
+# click through the real message queue, and reads the pixel back out of a memory DC - so the drawing
+# path is covered on every Windows leg, and the interactive mode is what a person clicks.
+#
+# Windows only: a window system is not something this case claims to prove on the other two, and a
+# runner without a desktop reports a skip (exit 2) rather than a pass.
+if(WIN32)
+  add_executable(gui_window WIN32 window.cpp core.cpp)
+  target_compile_features(gui_window PRIVATE cxx_std_20)
+  target_link_libraries(gui_window PRIVATE
+    unofficial::node::node
+    yoga::yogacore
+    $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
+    Threads::Threads
+    shell32 user32 gdi32)
+
+  add_test(NAME gui.window COMMAND gui_window "${CMAKE_CURRENT_SOURCE_DIR}/window-app.js" --self-test)
+  set_tests_properties(gui.window PROPERTIES
+    PASS_REGULAR_EXPRESSION "gui: window self-test painted [0-9]+ frames"
+    SKIP_RETURN_CODE 2
+    TIMEOUT 180
+    LABELS "smoke")
+
+  node_test_runtime_libs(gui_window)
+endif()
+
 # Its DLLs live next to the library, not next to this executable (Windows shared only).
 node_test_runtime_libs(gui_host)
 

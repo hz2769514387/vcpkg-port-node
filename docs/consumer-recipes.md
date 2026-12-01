@@ -431,6 +431,13 @@ prevent. Do not call into the isolate from another thread: `napi_threadsafe_func
 onto the loop's thread, and `uv_async_send` only wakes it. Do not build Debug against a release-only
 install - use `RelWithDebInfo`, or a dual triplet; the config refuses the mismatch at configure time.
 
-**What this does not cover.** A window system, GPU contexts, text shaping and IME belong to the
-graphics and window layers, not to this port. Loading addons from a GUI host is section 7's `ENABLE_EXPORTS`
+**A window, on Windows.** `cases/gui` also builds `gui_window`: a Win32 window whose message loop is
+the frame clock, with `WM_LBUTTONDOWN` turned into `root.press`, `WM_SIZE` into a re-layout and
+`WM_PAINT` into a draw of the display list (GDI, double-buffered). It is the demo a person clicks,
+and `--self-test` runs the same binary with a hidden window so the drawing path is covered in CI.
+That is a window *backend*, not a window *system*: no GPU context, no IME, no text shaping - the
+sentence below still holds for the other two platforms.
+
+**What this does not cover.** A cross-platform window system, GPU contexts, text shaping and IME
+belong to the graphics and window layers, not to this port. Loading addons from a GUI host is section 7's `ENABLE_EXPORTS`
 requirement, unchanged.

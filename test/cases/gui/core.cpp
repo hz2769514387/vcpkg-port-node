@@ -415,6 +415,13 @@ void Collect(napi_env env, Core& core, uint32_t id, napi_value out, uint32_t* in
     napi_value color;
     napi_create_uint32(env, node.color, &color);
     napi_set_named_property(env, box, "color", color);
+    // Text nodes carry their string: the display list is what a renderer draws, and a renderer that
+    // has to ask the tree again per node would double the crossings it takes to paint a frame.
+    if (node.tag == 1) {
+      napi_value text;
+      napi_create_string_utf8(env, node.text.c_str(), node.text.size(), &text);
+      napi_set_named_property(env, box, "text", text);
+    }
     const float x = origin_x + YGNodeLayoutGetLeft(node.yoga);
     const float y = origin_y + YGNodeLayoutGetTop(node.yoga);
     const char* keys[] = {"x", "y", "width", "height"};
