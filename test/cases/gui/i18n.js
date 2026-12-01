@@ -74,8 +74,8 @@ function run() {
   const label = tree.children[0].children[0];
   assert(label.props.text === '\u8ba1\u6570\u5668', 'the header label is not the Chinese one');
   const labelBox = boxOf(frame, label, 'header label');
-  assert(labelBox.width === 48,
-    `the three-character label measured ${labelBox.width}, expected 48 (three wide characters)`);
+  assert(labelBox.textWidth === 48,
+    `the three-character label measured ${labelBox.textWidth}, expected 48 (three wide characters)`);
 
   // The counter's number goes through Intl too, and is measured as ASCII.
   state.count = 1234;
@@ -83,14 +83,14 @@ function run() {
   const updated = root.flush();
   const countText = updated.display.find((entry) => entry.text === '1,234');
   assert(countText !== undefined, 'the formatted count is not in the display list');
-  assert(countText.width === 40, `'1,234' measured ${countText.width}, expected 40`);
+  assert(countText.textWidth === 40, `'1,234' measured ${countText.textWidth}, expected 40`);
 
   // Every item is two CJK characters, and the text survives the op stream unchanged.
   const items = updated.display.filter((entry) => typeof entry.text === 'string' &&
     surnames.includes(entry.text));
   assert(items.length === 3, `the display list carries ${items.length} of the three surnames`);
   for (const item of items) {
-    assert(item.width === 32, `'${item.text}' measured ${item.width}, expected 32`);
+    assert(item.textWidth === 32, `'${item.text}' measured ${item.textWidth}, expected 32`);
   }
 
   // A combining mark costs nothing: 'e' + U+0301 is one cell, not two.
@@ -102,7 +102,7 @@ function run() {
   const marked = root.flush();
   const markBox = marked.display.find((entry) => entry.text === combining);
   assert(markBox !== undefined, 'the combining-mark string is not in the display list');
-  assert(markBox.width === 8, `'e' + U+0301 measured ${markBox.width}, expected one cell`);
+  assert(markBox.textWidth === 8, `'e' + U+0301 measured ${markBox.textWidth}, expected one cell`);
   state.items = withMark;
 
   // Switching back restores the English tree, with the English message and the English order.
@@ -111,7 +111,7 @@ function run() {
   const english = root.flush();
   const englishLabel = english.display.find((entry) => entry.text === 'Counter');
   assert(englishLabel !== undefined, 'switching to en-US did not restore the English label');
-  assert(englishLabel.width === 56, `'Counter' measured ${englishLabel.width}, expected 56`);
+  assert(englishLabel.textWidth === 56, `'Counter' measured ${englishLabel.textWidth}, expected 56`);
 
   console.log(`gui: i18n zh-CN month ${month}, number ${number}, pinyin ${byPinyin.join('')}`);
   console.log(`gui: i18n label 48px, '1,234' 40px, surnames 32px each, combining mark 8px`);

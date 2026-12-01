@@ -67,7 +67,15 @@ application runtime, is a supported consumption shape, and it is verified by CI.
   `framework.protocol` (malformed frames and unknown handles are errors, not partial applies), and
   `framework.i18n` (ICU's localized month name, pinyin collation and grouped number reach the display
   list, and a Chinese label is measured in terminal cells - 48 px for three wide characters - rather
-  than in UTF-8 bytes, which is what the first metric did).
+  than in UTF-8 bytes, which is what the first metric did), and `framework.text` (wrapping and
+  truncation happen inside Yoga's measure callback, because the height has to be reserved before
+  anything is painted).
+- The window has two painters behind one `Renderer` interface. GDI is always built and is what the
+  self-test asserts a pixel on; Skia is built only with `-DNODE_TEST_SKIA=ON` and the manifest's
+  `skia` feature, and is where the font question is answered properly (DirectWrite, a preferred
+  family per locale, per-code-point fallback). The two backends consume the same display list, which
+  is the property that keeps them from drifting: `gui.window` and `gui.window_skia` assert the same
+  four colours in the same order.
 - `yoga` joins `test/vcpkg.json` as an ordinary dependency. It is a small CMake port - 22 s measured
   on Windows - and the case needs a real third-party layout engine rather than a stand-in.
 - `docs/consumer-recipes.md` §10 states the shape, including the descriptor rule the case cannot
@@ -91,5 +99,8 @@ application runtime, is a supported consumption shape, and it is verified by CI.
   drain-before-next-frame ordering, or the op stream's encoding fails a case rather than a product.
 - The reconciler is index-based and keyless. A list that reorders pays for it, and the case says so
   instead of pretending otherwise; a keyed diff is a change to `framework.js`, not to the contract.
+- Hover and press are native state, so they do not go through the reconciler at all. A future
+  feature that needs per-node state to change JavaScript's output (a tooltip, say) has to decide
+  deliberately which side owns it.
 - Adding the graphics leg is an additive change (a manifest feature plus an experimental leg), so
   the cost of skia's 26-package graph never lands on the blocking path by accident.

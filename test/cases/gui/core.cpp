@@ -63,6 +63,16 @@ enum Prop : uint8_t {
   kGap = 5,
   kColor = 6,
   kDirection = 7,
+  kMaxLines = 8,
+};
+
+// The COLOR op carries which colour it sets: the base one, the one for a pointer over the node, or
+// the one for a node held down. Three colours, one op, u32 throughout - a float32 property rounded
+// 0xFF40A060 to 0xFF40A000 and that is not a colour anyone chose.
+enum ColourSlot : uint8_t {
+  kColourBase = 0,
+  kColourHover = 1,
+  kColourPress = 2,
 };
 
 struct Reader {
@@ -95,6 +105,12 @@ struct Node {
   uint8_t tag = 0;  // 0 view, 1 text
   uint32_t parent = 0;
   uint32_t color = 0xFF202020;
+  // States, not events: a pointer that is over a node, or a node that is held down, changes the
+  // colour it paints without JavaScript re-rendering anything. That is what a pseudo-class is, and
+  // it is the difference between a UI that reacts at frame rate and one that reacts at IPC rate.
+  uint32_t hover_color = 0;
+  uint32_t press_color = 0;
+  uint32_t max_lines = 0;  // 0 = as many as it takes, 1 = truncate with an ellipsis
   std::string text;
   std::vector<uint32_t> children;
   YGNodeRef yoga = nullptr;
@@ -107,7 +123,22 @@ struct Core {
   uint64_t ops = 0;
   uint64_t layouts = 0;
   uint32_t frames = 0;
+  // The two states the pointer owns, and the reason a repaint can happen with zero ops.
+  uint32_t hover_id = 0;
+  uint32_t pressed_id = 0;
 };
+
+// The colour a node paints right now: pressed wins over hover, and a node that set neither is
+// unaffected by the pointer.
+uint32_t PaintedColour(const Core& core, const Node& node) {
+  if (node.press_color != 0 && core.pressed_id == node.id) {
+    return node.press_color;
+  }
+  if (node.hover_color != 0 && core.hover_id == node.id) {
+    return node.hover_color;
+  }
+  return node.color;
+}
 
 // Text without a shaping engine: a leaf whose size is derived from its advance, so layout has
 // something to measure. The graphics half (issue #158) replaces this with a real text stack.
@@ -184,14 +215,212 @@ uint32_t DecodeUtf8(const std::string& text, size_t* at) {
   return code_point;
 }
 
-float TextWidth(const std::string& text) {
-  int units = 0;
+// A line of text after wrapping: the string to draw, and the width it measured.
+struct Line {
+  std::string text;
+  float width = 0;
+};
+
+// One unit of breaking: a word, a single wide character, or a run of spaces. Chinese has no spaces,
+// so a break opportunity between any two CJK characters is what makes a paragraph wrap at all; a
+// word stays unbroken until it does not fit, and then it is split by cells because a word that is
+// wider than the line must still be drawn.
+struct Token {
+  std::string text;
+  float width = 0;
+  bool wide = false;      // a single East Asian character: breakable on both sides
+  bool spaces = false;    // breakable after, and dropped at the start of a line
+  bool breakable = true;  // a word: breakable before, not inside
+};
+
+// Characters that may not start a line: a closing punctuation that ends up at the head of a line is
+// the visible symptom of a wrapper that only knows about cells. Merging it into the token before it
+// is what every East Asian layout engine does, and it is a two-line rule compared to the full
+// Unicode line-breaking algorithm.
+bool IsClosingPunctuation(uint32_t code_point) {
+  switch (code_point) {
+    case 0x3001:  // ideographic comma
+    case 0x3002:  // ideographic full stop
+    case 0xFF0C:  // fullwidth comma
+    case 0xFF0E:  // fullwidth full stop
+    case 0xFF01:  // fullwidth exclamation
+    case 0xFF1F:  // fullwidth question mark
+    case 0xFF1B:  // fullwidth semicolon
+    case 0xFF1A:  // fullwidth colon
+    case 0x300D:  // right corner bracket
+    case 0x300F:  // right white corner bracket
+    case 0x3011:  // right black lenticular bracket
+    case 0x300B:  // right double angle bracket
+    case 0x201D:  // right double quotation mark
+    case 0x2019:  // right single quotation mark
+    case 0x2026:  // horizontal ellipsis
+      return true;
+    default:
+      return false;
+  }
+}
+
+std::vector<Token> Tokenize(const std::string& text) {
+  std::vector<Token> tokens;
+  std::string word;
+  auto flush = [&tokens, &word]() {
+    if (word.empty()) {
+      return;
+    }
+    Token token;
+    token.text = word;
+    token.breakable = true;
+    int units = 0;
+    size_t at = 0;
+    while (at < word.size()) {
+      units += AdvanceUnits(DecodeUtf8(word, &at));
+    }
+    token.width = static_cast<float>(units) * kTextCellWidth;
+    tokens.push_back(std::move(token));
+    word.clear();
+  };
+
   size_t at = 0;
   while (at < text.size()) {
-    units += AdvanceUnits(DecodeUtf8(text, &at));
+    const size_t start = at;
+    const uint32_t code_point = DecodeUtf8(text, &at);
+    const int units = AdvanceUnits(code_point);
+    const bool wide = units == 2;
+    const bool space = code_point == ' ' || code_point == '\t';
+    if (wide && !tokens.empty() && IsClosingPunctuation(code_point) &&
+        tokens.back().wide) {
+      // Attach it to the character it belongs to, so a break can never put it first on a line.
+      Token& previous = tokens.back();
+      previous.text.append(text, start, at - start);
+      previous.width += static_cast<float>(units) * kTextCellWidth;
+      continue;
+    }
+    if (wide || space) {
+      flush();
+      Token token;
+      token.text = text.substr(start, at - start);
+      token.width = static_cast<float>(units) * kTextCellWidth;
+      token.wide = wide;
+      token.spaces = space;
+      token.breakable = !space;
+      tokens.push_back(std::move(token));
+      continue;
+    }
+    word.append(text, start, at - start);
   }
-  return static_cast<float>(units) * kTextCellWidth;
+  flush();
+  return tokens;
 }
+
+// Greedy wrap at `max_width`. `max_lines` of 0 means "as many as it takes"; 1 (or more) truncates
+// the last line with an ellipsis, which is what a single-line label needs when the window shrinks.
+std::vector<Line> Wrap(const std::string& text, float max_width, uint32_t max_lines) {
+  std::vector<Line> lines;
+  std::string current;
+  float current_width = 0;
+
+  auto push = [&lines, &current, &current_width]() {
+    Line line;
+    line.text = current;
+    line.width = current_width;
+    lines.push_back(std::move(line));
+    current.clear();
+    current_width = 0;
+  };
+
+  for (const Token& token : Tokenize(text)) {
+    if (current.empty() && token.spaces) {
+      continue;  // a line never starts with the spaces that broke the previous one
+    }
+    if (current_width + token.width <= max_width) {
+      current += token.text;
+      current_width += token.width;
+      continue;
+    }
+    if (!current.empty()) {
+      push();
+      if (token.spaces) {
+        continue;
+      }
+    }
+    if (token.width <= max_width) {
+      current = token.text;
+      current_width = token.width;
+      continue;
+    }
+    // Wider than a whole line: split it by cells, which is the only thing left for a long run.
+    for (const char byte : token.text) {
+      (void)byte;
+    }
+    size_t at = 0;
+    const std::string& raw = token.text;
+    std::string piece;
+    float piece_width = 0;
+    while (at < raw.size()) {
+      const size_t start = at;
+      const int units = AdvanceUnits(DecodeUtf8(raw, &at));
+      const float width = static_cast<float>(units) * kTextCellWidth;
+      if (piece_width + width > max_width && !piece.empty()) {
+        current = piece;
+        current_width = piece_width;
+        push();
+        piece.clear();
+        piece_width = 0;
+      }
+      piece.append(raw, start, at - start);
+      piece_width += width;
+    }
+    current = piece;
+    current_width = piece_width;
+  }
+  if (!current.empty() || lines.empty()) {
+    push();
+  }
+
+  if (max_lines > 0 && lines.size() > max_lines) {
+    lines.resize(max_lines);
+    Line& last = lines.back();
+    const std::string ellipsis = "\u2026";
+    const float ellipsis_width = kTextCellWidth;
+    // Rebuild the last line from its tokens until the ellipsis fits: truncation is a re-wrap, not
+    // a string slice, because a slice can cut a multi-byte character in half.
+    std::string kept;
+    float kept_width = 0;
+    size_t at = 0;
+    while (at < last.text.size()) {
+      const size_t start = at;
+      const int units = AdvanceUnits(DecodeUtf8(last.text, &at));
+      const float width = static_cast<float>(units) * kTextCellWidth;
+      if (kept_width + width + ellipsis_width > max_width) {
+        break;
+      }
+      kept.append(last.text, start, at - start);
+      kept_width += width;
+    }
+    last.text = kept + ellipsis;
+    last.width = kept_width + ellipsis_width;
+  }
+  return lines;
+}
+
+// The measure callback: Yoga asks how big the text is for the width it has been given. Wrapping is
+// therefore the layout engine's decision, not the renderer's - which is the whole point of a measure
+// function: a wrapped paragraph reserves the height it needs before anything is painted.
+YGSize MeasureText(YGNodeConstRef node, float width, YGMeasureMode width_mode, float,
+                   YGMeasureMode) {
+  const Node* state = static_cast<const Node*>(YGNodeGetContext(node));
+  if (state == nullptr) {
+    return {0, kTextLineHeight};
+  }
+  const float limit = (width_mode == YGMeasureModeUndefined) ? 1e9f : width;
+  const std::vector<Line> lines = Wrap(state->text, limit, state->max_lines);
+  float widest = 0;
+  for (const Line& line : lines) {
+    widest = line.width > widest ? line.width : widest;
+  }
+  return {widest, static_cast<float>(lines.size()) * kTextLineHeight};
+}
+
 
 void FreeNode(Node& node) {
   if (node.yoga != nullptr) {
@@ -267,6 +496,11 @@ void ApplyProp(Node& node, Prop prop, float value) {
     case kDirection:
       YGNodeStyleSetFlexDirection(node.yoga, value == 1.0f ? YGFlexDirectionRow
                                                            : YGFlexDirectionColumn);
+      break;
+    case kMaxLines:
+      node.max_lines = static_cast<uint32_t>(value);
+      // The number of lines changes the measured size, not just the paint.
+      YGNodeMarkDirty(node.yoga);
       break;
   }
 }
@@ -357,7 +591,14 @@ napi_value Apply(napi_env env, napi_callback_info info) {
         node.tag = tag;
         node.yoga = YGNodeNew();
         YGNodeStyleSetFlexDirection(node.yoga, YGFlexDirectionColumn);
-        core->nodes.emplace(id, std::move(node));
+        auto inserted = core->nodes.emplace(id, std::move(node));
+        if (tag == 1) {
+          // A text node is sized by its content, and only a measure callback can do that: the
+          // number of lines depends on the width the layout engine gives it.
+          Node& stored = inserted.first->second;
+          YGNodeSetContext(stored.yoga, &stored);
+          YGNodeSetMeasureFunc(stored.yoga, MeasureText);
+        }
         break;
       }
       case kDelete: {
@@ -444,21 +685,31 @@ napi_value Apply(napi_env env, napi_callback_info info) {
           return Throw(env, "E_OPS", "TEXT on an unknown handle");
         }
         it->second.text.assign(reinterpret_cast<const char*>(bytes), count);
-        YGNodeStyleSetWidth(it->second.yoga, TextWidth(it->second.text));
-        YGNodeStyleSetHeight(it->second.yoga, kTextLineHeight);
+        YGNodeMarkDirty(it->second.yoga);
         break;
       }
       case kSetColor: {
         uint32_t id = 0;
+        uint8_t slot = 0;
         uint32_t value = 0;
-        if (!reader.Value(&id) || !reader.Value(&value)) {
+        if (!reader.Value(&id) || !reader.Value(&slot) || !reader.Value(&value)) {
           return Throw(env, "E_OPS", "truncated COLOR");
         }
         auto it = core->nodes.find(id);
         if (it == core->nodes.end()) {
           return Throw(env, "E_OPS", "COLOR on an unknown handle");
         }
-        it->second.color = value;
+        switch (static_cast<ColourSlot>(slot)) {
+          case kColourHover:
+            it->second.hover_color = value;
+            break;
+          case kColourPress:
+            it->second.press_color = value;
+            break;
+          default:
+            it->second.color = value;
+            break;
+        }
         break;
       }
       default:
@@ -492,14 +743,35 @@ void Collect(napi_env env, Core& core, uint32_t id, napi_value out, uint32_t* in
     napi_create_uint32(env, id, &handle);
     napi_set_named_property(env, box, "id", handle);
     napi_value color;
-    napi_create_uint32(env, node.color, &color);
+    napi_create_uint32(env, PaintedColour(core, node), &color);
     napi_set_named_property(env, box, "color", color);
-    // Text nodes carry their string: the display list is what a renderer draws, and a renderer that
-    // has to ask the tree again per node would double the crossings it takes to paint a frame.
+    // Text nodes carry their string and the lines they broke into at their final width: the display
+    // list is what a renderer draws, and a renderer that had to wrap again would disagree with the
+    // height the layout engine reserved.
     if (node.tag == 1) {
       napi_value text;
       napi_create_string_utf8(env, node.text.c_str(), node.text.size(), &text);
       napi_set_named_property(env, box, "text", text);
+      const std::vector<Line> lines =
+          Wrap(node.text, YGNodeLayoutGetWidth(node.yoga), node.max_lines);
+      // The layout box a stretched text node gets is the container's width; the width its glyphs
+      // actually occupy is a different number, and a renderer that wants to centre or ellipsise
+      // needs the second one.
+      float text_width = 0;
+      for (const Line& line : lines) {
+        text_width = line.width > text_width ? line.width : text_width;
+      }
+      napi_value measured;
+      napi_create_double(env, text_width, &measured);
+      napi_set_named_property(env, box, "textWidth", measured);
+      napi_value array;
+      napi_create_array_with_length(env, lines.size(), &array);
+      for (uint32_t i = 0; i < lines.size(); ++i) {
+        napi_value line;
+        napi_create_string_utf8(env, lines[i].text.c_str(), lines[i].text.size(), &line);
+        napi_set_element(env, array, i, line);
+      }
+      napi_set_named_property(env, box, "lines", array);
     }
     const float x = origin_x + YGNodeLayoutGetLeft(node.yoga);
     const float y = origin_y + YGNodeLayoutGetTop(node.yoga);
@@ -622,6 +894,12 @@ napi_value Stats(napi_env env, napi_callback_info) {
   napi_value layouts;
   napi_create_double(env, static_cast<double>(core->layouts), &layouts);
   napi_set_named_property(env, result, "layouts", layouts);
+  napi_value hover;
+  napi_create_uint32(env, core->hover_id, &hover);
+  napi_set_named_property(env, result, "hover", hover);
+  napi_value pressed;
+  napi_create_uint32(env, core->pressed_id, &pressed);
+  napi_set_named_property(env, result, "pressed", pressed);
   return result;
 }
 
@@ -644,14 +922,82 @@ napi_value ParentFn(napi_env env, napi_callback_info info) {
   return result;
 }
 
+// The pointer, as three state changes rather than three events: `pointerMove` returns whether the
+// hovered node changed, so the host knows whether a repaint is needed without asking JavaScript.
+napi_value PointerMove(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  double x = 0;
+  double y = 0;
+  if (argc > 0) {
+    napi_get_value_double(env, argv[0], &x);
+  }
+  if (argc > 1) {
+    napi_get_value_double(env, argv[1], &y);
+  }
+  const uint32_t hit = HitTest(*core, core->root, 0.0f, 0.0f, static_cast<float>(x),
+                               static_cast<float>(y));
+  const bool changed = hit != core->hover_id;
+  core->hover_id = hit;
+  napi_value result;
+  napi_get_boolean(env, changed, &result);
+  return result;
+}
+
+napi_value PointerDown(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  double x = 0;
+  double y = 0;
+  if (argc > 0) {
+    napi_get_value_double(env, argv[0], &x);
+  }
+  if (argc > 1) {
+    napi_get_value_double(env, argv[1], &y);
+  }
+  const uint32_t hit = HitTest(*core, core->root, 0.0f, 0.0f, static_cast<float>(x),
+                               static_cast<float>(y));
+  core->pressed_id = hit;
+  core->hover_id = hit;
+  napi_value result;
+  napi_create_uint32(env, hit, &result);
+  return result;
+}
+
+// -> the handle that was held down, 0 if none. The caller decides whether that is a click: a press
+// that started on one node and ended on another is not one.
+napi_value PointerUp(napi_env env, napi_callback_info) {
+  Core* core = GetCore(env);
+  if (core == nullptr) {
+    return Throw(env, "E_CORE", "no framework core for this environment");
+  }
+  const uint32_t released = core->pressed_id;
+  core->pressed_id = 0;
+  napi_value result;
+  napi_create_uint32(env, released, &result);
+  return result;
+}
+
 napi_value Init(napi_env env, napi_value exports) {
   InitCore(env);
   struct {
     const char* name;
     napi_callback callback;
   } functions[] = {
-      {"apply", Apply},   {"render", Render}, {"hitTest", HitTestFn},
-      {"stats", Stats},   {"parent", ParentFn},
+      {"apply", Apply},           {"render", Render},
+      {"hitTest", HitTestFn},     {"stats", Stats},
+      {"parent", ParentFn},       {"pointerMove", PointerMove},
+      {"pointerDown", PointerDown}, {"pointerUp", PointerUp},
   };
   for (const auto& entry : functions) {
     napi_value fn;

@@ -18,11 +18,14 @@ const MESSAGES = {
   'en-US': {
     counter: 'Counter',
     items: ['alpha', 'beta', 'gamma'],
+    note: 'Text wraps at spaces and truncates with an ellipsis when the box is short.',
   },
   'zh-CN': {
     // 计数器 / 张三 / 李四 / 王五
     counter: '\u8ba1\u6570\u5668',
     items: ['\u5f20\u4e09', '\u674e\u56db', '\u738b\u4e94'],
+    // Chinese has no spaces: every break has to come from the metric, which is the point.
+    note: '\u4e2d\u6587\u6ca1\u6709\u7a7a\u683c\uff0c\u6362\u884c\u5fc5\u987b\u7531\u5ea6\u91cf\u63d0\u4f9b\u65ad\u70b9\u3002',
   },
 };
 
@@ -80,6 +83,8 @@ function view(state) {
           width: 120,
           height: 40,
           color: state.highlightCounter ? '#40a060' : '#3060ff',
+          hoverColor: '#4a7bff',
+          pressColor: '#2a4fd0',
           onPress: handlers.increment(state),
         }),
       h(TEXT, { text: count })),
@@ -90,10 +95,19 @@ function view(state) {
         state.items.map((label, index) => h('view', {
           height: 30,
           color: state.selected === index ? '#40a060' : '#303030',
+          hoverColor: '#3a3a3a',
           onPress: handlers.select(state, index),
         }, h(TEXT, { text: label })))),
       h('view',
-        { width: 160, color: '#282828', onPress: handlers.cycleLocale(state) })));
+        {
+          direction: 0,
+          width: 160,
+          padding: 8,
+          gap: 6,
+          color: '#282828',
+          onPress: handlers.cycleLocale(state),
+        },
+        h(TEXT, { text: messages.note }))));
 }
 
 module.exports = { MESSAGES, initialState, setLocale, view };

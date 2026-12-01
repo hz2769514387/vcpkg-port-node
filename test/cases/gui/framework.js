@@ -98,13 +98,15 @@ class Ops {
 
   // Colours travel as u32, not as a float property: 0xFF40A060 does not survive a float32
   // round-trip, and a framework that repaints a slightly different colour is a bug report waiting
-  // to happen.
-  color(id, value) {
-    this.reserve(9);
+  // to happen. `slot` picks which of the three a node paints with - base, pointer over it, or held
+  // down - so hover and press never need a JavaScript re-render.
+  color(id, slot, value) {
+    this.reserve(10);
     this.view.setUint8(this.at, 8);
     this.view.setUint32(this.at + 1, id, true);
-    this.view.setUint32(this.at + 5, value >>> 0, true);
-    this.at += 9;
+    this.view.setUint8(this.at + 5, slot);
+    this.view.setUint32(this.at + 6, value >>> 0, true);
+    this.at += 10;
     this.count += 1;
   }
 
@@ -126,7 +128,10 @@ class Ops {
 
 // Prop ids, mirrored from core.cpp. A name lookup per property per frame is the cost the wire format
 // exists to avoid.
-const PROPS = { width: 1, height: 2, flexGrow: 3, padding: 4, gap: 5, direction: 7 };
+const PROPS = { width: 1, height: 2, flexGrow: 3, padding: 4, gap: 5, direction: 7, maxLines: 8 };
+
+// The three colours a node can paint with, in the order the core's ColourSlot expects.
+const COLOURS = { color: 0, hoverColor: 1, pressColor: 2 };
 
 function color(value) {
   if (typeof value === 'number') {
@@ -241,11 +246,15 @@ class Root {
         ops.prop(vnode.id, prop, encoded);
       }
     }
-    if (vnode.props.color !== undefined) {
-      const encoded = color(vnode.props.color);
-      const before = previous.color === undefined ? undefined : color(previous.color);
+    for (const [name, slot] of Object.entries(COLOURS)) {
+      const value = vnode.props[name];
+      if (value === undefined) {
+        continue;
+      }
+      const encoded = color(value);
+      const before = previous[name] === undefined ? undefined : color(previous[name]);
       if (before !== encoded) {
-        ops.color(vnode.id, encoded);
+        ops.color(vnode.id, slot, encoded);
       }
     }
   }
@@ -259,14 +268,42 @@ class Root {
     }
   }
 
-  // --- events -----------------------------------------------------------------------------------
+  // --- the pointer ------------------------------------------------------------------------------
   //
-  // A press is a native hit test followed by a walk up the tree, which is the only arrangement that
-  // works when the tree lives in C++ and the handlers live in JavaScript. Capture runs first, from
-  // the root down; then the bubble phase runs back up, and the first handler that returns `true`
-  // stops it.
-  press(x, y) {
+  // Hover and press are *states*, kept in the core: a pointer over a node changes the colour that
+  // node paints, and nothing crosses the boundary for it. What crosses is the question "did the
+  // hovered node change", so the host knows whether to repaint - that is `move`.
+  //
+  // A click is a state machine, not a mouse-down: it is a press and a release on the same node.
+  // Declaring it here rather than in the host is what lets a test drive it without a window.
+  move(x, y) {
+    this.hovered = core.stats().hover;
+    return core.pointerMove(x, y);
+  }
+
+  down(x, y) {
+    this.pressed = core.pointerDown(x, y);
+    this.hovered = this.pressed;
+    return this.pressed;
+  }
+
+  up(x, y) {
+    const released = core.pointerUp();
     const target = core.hitTest(x, y);
+    if (released === 0 || target !== released) {
+      return { handled: false, target, order: [] };
+    }
+    return this.dispatch(target, x, y);
+  }
+
+  // The convenience the tests use: press and release in one call.
+  press(x, y) {
+    this.down(x, y);
+    return this.up(x, y);
+  }
+
+  // The walk itself: native hit test, then up the tree, where the handlers live.
+  dispatch(target, x, y) {
     if (target === 0) {
       return { handled: false, target: 0, order: [] };
     }
@@ -294,6 +331,12 @@ class Root {
       }
     }
     return { handled: order.length > 0, target, order };
+  }
+
+  // A frame with no diff but a different paint: the hovered or pressed node changed colour inside
+  // the core, so the display list has to be rebuilt even though no op was applied.
+  repaint() {
+    return core.render(this.width, this.height);
   }
 
   stats() {

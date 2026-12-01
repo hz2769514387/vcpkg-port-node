@@ -84,6 +84,15 @@ option(NODE_TEST_SUITE
        "Register Node.js's own test suite as ctest cases (needs the node port's test-suite feature)"
        ON)
 
+# Off by default and deliberately so: the skia port is twenty packages of its own, and putting that
+# in every leg would change what a red leg means. The `skia` feature in this project's manifest
+# provides it, and a leg that wants the Skia-drawn window sets both -DVCPKG_MANIFEST_FEATURES=skia
+# and -DNODE_TEST_SKIA=ON. With the option on and skia absent, configure fails, which is the point:
+# a leg that asked for the graphics backend must not silently test the fallback.
+option(NODE_TEST_SKIA
+       "Also build the GUI window with the Skia backend (needs the test manifest's skia feature)"
+       OFF)
+
 set(NODE_TEST_SUITES
     "parallel,sequential,message,abort,async-hooks,known_issues,module-hooks,es-module,report"
     CACHE STRING "Suites to run, comma separated, as tools/test.py names its directories")

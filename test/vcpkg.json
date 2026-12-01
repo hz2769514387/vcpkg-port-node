@@ -45,5 +45,16 @@
     "yoga",
     "zlib",
     "zstd"
-  ]
+  ],
+  "features": {
+    "skia": {
+      "description": [
+        "Pull the registry skia port into this project, for the Skia-drawn window backend (`cases/gui`, target gui_window when -DNODE_TEST_SKIA=ON).",
+        "A feature and not a dependency on purpose: the graph is about twenty packages, and no leg should pay for it unless it is asking for the graphics backend."
+      ],
+      "dependencies": [
+        "skia"
+      ]
+    }
+  }
 }

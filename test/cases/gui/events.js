@@ -43,15 +43,26 @@ function run() {
     `the press walked ${result.order.join(',') || 'nothing'}`);
   assert(state.count === 1, `the handler left the count at ${state.count}`);
 
-  // The application reacts by re-rendering, and the colour it derived from state is in the frame.
+  // The application reacts by re-rendering. The pointer is still over the button, so the hover
+  // colour wins over the one state chose - which is the point of a state colour - and moving the
+  // pointer away is what reveals what the state change painted.
   // The capture handler is re-attached to the new tree: handlers live on the vnodes the root holds.
   tree = view(state);
   tree.children[1].children[0].props.onPressCapture = ({ target }) => captured.push(target);
   root.render(tree);
   frame = root.flush();
-  const repainted = boxOf(frame, tree.children[0].children[1], 'counter after press');
+  const hovered = boxOf(frame, tree.children[0].children[1], 'counter under the pointer');
+  assert(hovered.color === 0xff4a7bff,
+    `the counter painted 0x${hovered.color.toString(16)} with the pointer on it, expected the hover colour`);
+
+  root.move(-1, -1);
+  tree = view(state);
+  tree.children[1].children[0].props.onPressCapture = ({ target }) => captured.push(target);
+  root.render(tree);
+  frame = root.flush();
+  const repainted = boxOf(frame, tree.children[0].children[1], 'counter with the pointer away');
   assert(repainted.color === 0xff40a060,
-    `the counter painted 0x${repainted.color.toString(16)}, expected the pressed colour`);
+    `the counter painted 0x${repainted.color.toString(16)}, expected the colour state chose`);
 
   // 2. A press on the text inside the second item: the target is the text, the list's capture
   //    handler runs on the way down, and the item's handler runs on the way up.

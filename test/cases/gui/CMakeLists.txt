@@ -154,8 +154,18 @@ set_tests_properties(framework.i18n PROPERTIES
   TIMEOUT 180
   LABELS "smoke")
 
+# --- text layout ----------------------------------------------------------------------------------
+# Wrapping and truncation are the layout engine's job, not the renderer's: the core wraps inside the
+# measure callback, so a paragraph reserves the height it needs and a one-line label can tell the
+# engine how wide it really is once the ellipsis is counted.
+add_test(NAME framework.text COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/text.js" 1)
+set_tests_properties(framework.text PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: text wrapped [0-9]+ characters into [0-9]+ lines"
+  TIMEOUT 180
+  LABELS "smoke")
+
 set_tests_properties(framework.mount framework.update framework.events framework.protocol
-  framework.i18n
+  framework.i18n framework.text
   PROPERTIES FAIL_REGULAR_EXPRESSION
     "gui: assertion failed|gui: expected [0-9]+ frames|gui: the script never finished")
 
@@ -173,7 +183,10 @@ node_test_runtime_libs(gui_app)
 # Windows only: a window system is not something this case claims to prove on the other two, and a
 # runner without a desktop reports a skip (exit 2) rather than a pass.
 if(WIN32)
-  add_executable(gui_window WIN32 window.cpp core.cpp)
+  # One window, two painters. `render_gdi.cpp` always exists, which is what lets the self-test assert
+  # pixels on every Windows leg; `render_skia.cpp` is compiled only when the project was configured
+  # with -DNODE_TEST_SKIA=ON and the skia port is installed.
+  add_executable(gui_window WIN32 window.cpp core.cpp render_gdi.cpp)
   target_compile_features(gui_window PRIVATE cxx_std_20)
   target_link_libraries(gui_window PRIVATE
     unofficial::node::node
@@ -184,12 +197,36 @@ if(WIN32)
 
   add_test(NAME gui.window COMMAND gui_window "${CMAKE_CURRENT_SOURCE_DIR}/window-app.js" --self-test)
   set_tests_properties(gui.window PROPERTIES
-    PASS_REGULAR_EXPRESSION "gui: window self-test painted [0-9]+ frames"
+    PASS_REGULAR_EXPRESSION "gui: window self-test \\[gdi\\] painted [0-9]+ frames"
     SKIP_RETURN_CODE 2
     TIMEOUT 180
     LABELS "smoke")
 
   node_test_runtime_libs(gui_window)
+
+  if(NODE_TEST_SKIA)
+    find_package(unofficial-skia CONFIG REQUIRED)
+    add_executable(gui_window_skia WIN32 window.cpp core.cpp render_skia.cpp)
+    target_compile_features(gui_window_skia PRIVATE cxx_std_20)
+    target_compile_definitions(gui_window_skia PRIVATE GUI_WITH_SKIA=1)
+    target_link_libraries(gui_window_skia PRIVATE
+      unofficial::node::node
+      unofficial::skia::skia
+      yoga::yogacore
+      $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
+      Threads::Threads
+      shell32 user32 gdi32)
+
+    add_test(NAME gui.window_skia
+      COMMAND gui_window_skia "${CMAKE_CURRENT_SOURCE_DIR}/window-app.js" --self-test)
+    set_tests_properties(gui.window_skia PROPERTIES
+      PASS_REGULAR_EXPRESSION "gui: window self-test \\[skia\\] painted [0-9]+ frames"
+      SKIP_RETURN_CODE 2
+      TIMEOUT 180
+      LABELS "smoke")
+
+    node_test_runtime_libs(gui_window_skia)
+  endif()
 endif()
 
 # Its DLLs live next to the library, not next to this executable (Windows shared only).

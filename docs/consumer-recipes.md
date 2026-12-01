@@ -430,6 +430,30 @@ blocks, none for combining marks - which is what a framework needs before it has
 collation order and the grouped number (a small-icu build does not), and that those strings reach
 the display list unchanged and are measured 48 / 40 / 32 px where the metric says they should be.
 
+**Hover and press are states, not events.** A pointer over a node, or a node held down, changes the
+colour that node paints - inside the core, with **zero ops and no JavaScript re-render**. What crosses
+the boundary is one question per mouse move: "did the hovered node change", so the host knows whether
+to repaint. Three props carry it (`color`, `hoverColor`, `pressColor`), the pressed state wins over the
+hover state, and a click is a press and a release on the **same** node - a state machine the case
+drives without a window (`framework.events`) and the window drives from `WM_LBUTTONDOWN` /
+`WM_LBUTTONUP`.
+
+**Text wrapping and truncation belong to the measure callback.** A renderer cannot decide where a
+paragraph breaks: the layout engine has to reserve the height before anything is painted. Text nodes
+therefore carry a Yoga measure function, and the core wraps inside it - break opportunities between
+any two East Asian characters (Chinese has no spaces), between words for Latin text, a closing
+punctuation that may not start a line, and an ellipsis when a single-line label does not fit. The
+display list hands the renderer the lines the engine decided on, plus the width those lines measure,
+because a stretched text node's box is the container's width and its glyphs are not.
+
+**Two painters, one display list.** The window draws through a `Renderer`: GDI always, Skia when the
+project is configured with `-DNODE_TEST_SKIA=ON` and the manifest's `skia` feature is installed. The
+Skia backend is the one that answers the font question properly: `SkFontMgr_New_DirectWrite()` gives
+the platform's typeface database, the preferred family comes from the locale (`Microsoft YaHei` for
+`zh-CN`, `Segoe UI` otherwise), and any character that family has no glyph for is looked up by code
+point with `matchFamilyStyleCharacter` and drawn as its own run. GDI's font *linking* does something
+similar behind your back, which is exactly why it is not the backend to rely on for a mixed-script UI.
+
 **An exception in a frame must not stop the clock.** Install `uncaughtException` on the host side
 (the prelude is the natural place), report it to the user, and keep pumping; `gui.resilience` throws
 from a frame's callback and asserts the following frames still run. Node.js reports the exception to
