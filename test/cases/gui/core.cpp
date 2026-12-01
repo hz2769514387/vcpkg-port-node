@@ -109,10 +109,89 @@ struct Core {
   uint32_t frames = 0;
 };
 
-// Text without a shaping engine: a leaf whose size is derived from its length, so layout has
-// something to measure. The graphics half (issue #158) replaces this with a real text measurement.
-constexpr float kTextCharWidth = 8.0f;
+// Text without a shaping engine: a leaf whose size is derived from its advance, so layout has
+// something to measure. The graphics half (issue #158) replaces this with a real text stack.
+//
+// The advance is measured in terminal cells, not in UTF-8 bytes: an East Asian character is two
+// cells wide and a combining mark is none. The first version of this file counted bytes, which made
+// a three-character Chinese label 9 cells instead of 6 - the kind of bug that only shows up when the
+// first non-ASCII string arrives, and that `framework.i18n` now pins down.
+constexpr float kTextCellWidth = 8.0f;
 constexpr float kTextLineHeight = 16.0f;
+
+// The wcwidth table, in the form this case needs: zero-width for combining marks and joiners, two
+// for the East Asian wide and fullwidth blocks, one for everything else. Derived from Unicode's
+// EastAsianWidth property; a real text stack would ask the font.
+int AdvanceUnits(uint32_t code_point) {
+  if (code_point == 0) {
+    return 0;
+  }
+  // Combining marks, variation selectors, zero-width spaces and joiners.
+  if ((code_point >= 0x0300 && code_point <= 0x036F) || (code_point >= 0x1AB0 && code_point <= 0x1AFF) ||
+      (code_point >= 0x1DC0 && code_point <= 0x1DFF) || (code_point >= 0x20D0 && code_point <= 0x20F0) ||
+      (code_point >= 0xFE00 && code_point <= 0xFE0F) || (code_point >= 0xFE20 && code_point <= 0xFE2F) ||
+      (code_point >= 0x200B && code_point <= 0x200F) || (code_point >= 0x2060 && code_point <= 0x2064)) {
+    return 0;
+  }
+  // East Asian wide and fullwidth.
+  if ((code_point >= 0x1100 && code_point <= 0x115F) || (code_point >= 0x2E80 && code_point <= 0x303E) ||
+      (code_point >= 0x3041 && code_point <= 0x33FF) || (code_point >= 0x3400 && code_point <= 0x4DBF) ||
+      (code_point >= 0x4E00 && code_point <= 0x9FFF) || (code_point >= 0xA000 && code_point <= 0xA4CF) ||
+      (code_point >= 0xA960 && code_point <= 0xA97F) || (code_point >= 0xAC00 && code_point <= 0xD7A3) ||
+      (code_point >= 0xF900 && code_point <= 0xFAFF) || (code_point >= 0xFE10 && code_point <= 0xFE19) ||
+      (code_point >= 0xFE30 && code_point <= 0xFE6F) || (code_point >= 0xFF00 && code_point <= 0xFF60) ||
+      (code_point >= 0xFFE0 && code_point <= 0xFFE6) || (code_point >= 0x1B000 && code_point <= 0x1B16F) ||
+      (code_point >= 0x1F300 && code_point <= 0x1F64F) || (code_point >= 0x1F900 && code_point <= 0x1F9FF) ||
+      (code_point >= 0x20000 && code_point <= 0x3FFFD)) {
+    return 2;
+  }
+  return 1;
+}
+
+// Decodes one UTF-8 sequence. A malformed byte becomes U+FFFD and costs one cell, which is what a
+// damaged string should do: show something, do not crash the frame.
+uint32_t DecodeUtf8(const std::string& text, size_t* at) {
+  const unsigned char lead = static_cast<unsigned char>(text[*at]);
+  size_t length = 1;
+  uint32_t code_point = lead;
+  if (lead >= 0xF0) {
+    length = 4;
+    code_point = lead & 0x07;
+  } else if (lead >= 0xE0) {
+    length = 3;
+    code_point = lead & 0x0F;
+  } else if (lead >= 0xC0) {
+    length = 2;
+    code_point = lead & 0x1F;
+  } else if (lead >= 0x80) {
+    // A continuation byte where a lead belongs.
+    *at += 1;
+    return 0xFFFD;
+  }
+  if (*at + length > text.size()) {
+    *at = text.size();
+    return 0xFFFD;
+  }
+  for (size_t i = 1; i < length; ++i) {
+    const unsigned char next = static_cast<unsigned char>(text[*at + i]);
+    if ((next & 0xC0) != 0x80) {
+      *at += 1;
+      return 0xFFFD;
+    }
+    code_point = (code_point << 6) | (next & 0x3F);
+  }
+  *at += length;
+  return code_point;
+}
+
+float TextWidth(const std::string& text) {
+  int units = 0;
+  size_t at = 0;
+  while (at < text.size()) {
+    units += AdvanceUnits(DecodeUtf8(text, &at));
+  }
+  return static_cast<float>(units) * kTextCellWidth;
+}
 
 void FreeNode(Node& node) {
   if (node.yoga != nullptr) {
@@ -365,7 +444,7 @@ napi_value Apply(napi_env env, napi_callback_info info) {
           return Throw(env, "E_OPS", "TEXT on an unknown handle");
         }
         it->second.text.assign(reinterpret_cast<const char*>(bytes), count);
-        YGNodeStyleSetWidth(it->second.yoga, static_cast<float>(count) * kTextCharWidth);
+        YGNodeStyleSetWidth(it->second.yoga, TextWidth(it->second.text));
         YGNodeStyleSetHeight(it->second.yoga, kTextLineHeight);
         break;
       }

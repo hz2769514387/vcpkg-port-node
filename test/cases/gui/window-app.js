@@ -5,10 +5,13 @@
 // The render is guarded by a version counter rather than called every frame, because a window that
 // repaints when nothing moved is a battery bug with a friendly face.
 const { Root } = require('./framework.js');
-const { initialState, view } = require('./demo.js');
+const { initialState, setLocale, view } = require('./demo.js');
 
 const root = new Root(800, 600);
 const state = initialState();
+// The window starts in Chinese on purpose: a UI that has never rendered a non-ASCII string has
+// never been looked at, and clicking the right-hand panel swaps the whole tree between locales.
+setLocale(state, 'zh-CN');
 let version = 0;
 let shown = -1;
 

@@ -419,6 +419,17 @@ u32** - a float32 property rounds `0xFF40A060` to `0xFF40A000` - and **Yoga's la
 parent-relative**, so the display list and the hit test both accumulate the parent's origin, or every
 nested node answers the wrong rectangle.
 
+**Text is measured in cells, not bytes.** The demo application is localized (`zh-CN` and `en-US`,
+switched by a click), the counter goes through `Intl.NumberFormat`, and the list order is what
+`Intl.Collator` says it should be. The one thing that breaks the moment a non-ASCII string arrives is
+measurement: the first version of `core.cpp` sized text by its UTF-8 length, which made a
+three-character Chinese label 9 cells instead of 6 and pushed everything after it to the right. The
+metric now decodes UTF-8 and counts **terminal cells** - two for the East Asian wide and fullwidth
+blocks, none for combining marks - which is what a framework needs before it has a font to ask.
+`framework.i18n` asserts both halves: that ICU answers the localized month name, the pinyin
+collation order and the grouped number (a small-icu build does not), and that those strings reach
+the display list unchanged and are measured 48 / 40 / 32 px where the metric says they should be.
+
 **An exception in a frame must not stop the clock.** Install `uncaughtException` on the host side
 (the prelude is the natural place), report it to the user, and keep pumping; `gui.resilience` throws
 from a frame's callback and asserts the following frames still run. Node.js reports the exception to

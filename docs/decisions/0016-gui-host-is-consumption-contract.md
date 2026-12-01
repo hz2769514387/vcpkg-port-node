@@ -64,7 +64,10 @@ application runtime, is a supported consumption shape, and it is verified by CI.
   `framework.mount` (15 nodes, 62 ops, one crossing), `framework.update` (one value change = 1 op;
   an identical re-render = 0 ops and no repaint; a removal frees the subtree), `framework.events`
   (hit test, capture before bubble, a press with no handler changes nothing) and
-  `framework.protocol` (malformed frames and unknown handles are errors, not partial applies).
+  `framework.protocol` (malformed frames and unknown handles are errors, not partial applies), and
+  `framework.i18n` (ICU's localized month name, pinyin collation and grouped number reach the display
+  list, and a Chinese label is measured in terminal cells - 48 px for three wide characters - rather
+  than in UTF-8 bytes, which is what the first metric did).
 - `yoga` joins `test/vcpkg.json` as an ordinary dependency. It is a small CMake port - 22 s measured
   on Windows - and the case needs a real third-party layout engine rather than a stand-in.
 - `docs/consumer-recipes.md` §10 states the shape, including the descriptor rule the case cannot

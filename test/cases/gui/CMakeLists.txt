@@ -141,7 +141,21 @@ set_tests_properties(framework.protocol PROPERTIES
   TIMEOUT 180
   LABELS "smoke")
 
+# --- internationalisation -----------------------------------------------------------------------
+# ICU's output through the framework: a Chinese month name, pinyin collation, a formatted number,
+# and the measurement that decides how wide a CJK label is. A small-icu build fails the first three;
+# a byte-based measure fails the last.
+#
+# This does not duplicate cases/intl: that case asks whether the runtime ships full ICU, this one
+# asks whether what ICU produces survives the message table, the op stream and the layout.
+add_test(NAME framework.i18n COMMAND gui_app "${CMAKE_CURRENT_SOURCE_DIR}/i18n.js" 1)
+set_tests_properties(framework.i18n PROPERTIES
+  PASS_REGULAR_EXPRESSION "gui: i18n label 48px, '1,234' 40px, surnames 32px each"
+  TIMEOUT 180
+  LABELS "smoke")
+
 set_tests_properties(framework.mount framework.update framework.events framework.protocol
+  framework.i18n
   PROPERTIES FAIL_REGULAR_EXPRESSION
     "gui: assertion failed|gui: expected [0-9]+ frames|gui: the script never finished")
 
