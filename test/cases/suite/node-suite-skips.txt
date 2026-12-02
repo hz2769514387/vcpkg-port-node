@@ -120,3 +120,17 @@ test-process-execve-socket | macos-x64 | SIGBUS under Rosetta 2; the official bi
 test-process-execve-on-exit | macos-x64 | SIGBUS under Rosetta 2, a third member of the same family; added under the standing rule above (run 39351011619)
 test-process-execve-permission-granted | macos-x64 | SIGBUS under Rosetta 2, a fourth member of the same family; the standing rule above says to add it rather than treat it as a new defect (runs 40130285780 crashed, passed on rerun; 40130285788 crashed)
 test-process-execve | macos-x64 | SIGBUS under Rosetta 2, the fifth member of the same family; crashed at 15:35 into the parallel suite while the four entries above passed in that same run (run 42543416853)
+
+# -- Windows: a case that races its own exit hook ----------------------------
+# `test-fastutf8stream-*` finishes while some of the `Utf8Stream`s it created are still closing, and
+# `tmpdir`'s exit hook then tries to delete a directory whose log file Windows still has open:
+# "Can't clean tmpdir ... Files blocking: [ 'fastutf8stream-...-23.log' ]", then EPERM from rmSync.
+# Seen on two legs of two different runs (CI run 46832916492 on x64-windows-static release, matrix
+# run on x64-windows-static-md-clang). Cross-checked against the official v26.13.1 Windows x64
+# binary, which is what this file's header asks for: under 8 concurrent copies it failed 72 of 80
+# invocations, this port's binary 66 of 80, and both pass sequentially (0 of 45). The race is the
+# case's, not the build's; no *.status marks it SKIP or FLAKY, so --flaky-tests=dontcare leaves it
+# running. Re-examine at the next Node.js bump - an upstream fix or a FLAKY marker retires these.
+test-fastutf8stream-flush | windows | races its own tmpdir cleanup: the official v26.13.1 x64 binary fails 72 of 80 invocations under 8-way concurrency, this build 66 of 80, both clean sequentially (issue #161)
+test-fastutf8stream-flush-mocks | windows | same exit-hook race as test-fastutf8stream-flush; official binary fails it under the same load (issue #161)
+test-fastutf8stream-sync | windows | same exit-hook race as test-fastutf8stream-flush; official binary fails it under the same load (issue #161)
