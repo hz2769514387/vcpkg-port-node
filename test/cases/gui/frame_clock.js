@@ -88,7 +88,10 @@ function finish() {
   assert(trace[1].startsWith('promise'), `second marker was ${trace[1]}, expected the promise`);
 
   const waited = timerFiredAt - timerScheduledAt;
-  assert(waited >= TIMER_MS, `a ${TIMER_MS} ms timer fired after ${waited} ms`);
+  // Ten milliseconds of early tolerance, because libuv's notion of "now" is the loop's cached clock
+  // and a 120 ms timer legitimately reports 119 on Linux. The bound still says what it has to: the
+  // timer waited for its time instead of firing immediately.
+  assert(waited >= TIMER_MS - 10, `a ${TIMER_MS} ms timer fired after only ${waited} ms`);
   assert(waited <= TIMER_MS + 400, `a ${TIMER_MS} ms timer fired after ${waited} ms - the pump stalled`);
 
   // The stamp the host wrote after the previous pump: the number it would have waited on.
