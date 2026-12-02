@@ -21,3 +21,4 @@ a change of mind gets a new ADR that supersedes the old one, so the history stay
 | [0013](0013-clang-cl-triplets-live-here.md) | clang-cl triplets live here as CI cells, and the chainloaded toolchain is the copyable part | Accepted | 2026-11-05 |
 | [0014](0014-native-addons-are-consumer-contract.md) | Consumer-built native addons are part of the embedding contract | Accepted | 2026-11-11 |
 | [0015](0015-four-ci-gates-on-every-push.md) | Four CI gates on every push, through the consumer | Accepted | 2026-11-24 |
+| [0016](0016-gui-host-is-consumption-contract.md) | The GUI host is part of the consumption contract | Accepted | 2026-12-01 |

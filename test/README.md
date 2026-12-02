@@ -34,6 +34,7 @@ not treated as evidence for any of those.
 | `cases/exit/` | Exit hooks, `process.exit`, `beforeExit` adding work to the loop, an `uncaughtException` handler, and the `--unhandled-rejections` switch. |
 | `cases/externalization/` | Did each externalized dependency really come from vcpkg - on both hosts. |
 | `cases/fs/` | Unicode and special-character filenames, promise and stream APIs, recursive copy, symlinks (probed as a capability), and a non-ASCII argument passed from CMake through ctest into the embedder's `wmain`. |
+| `cases/gui/` | A GUI host, six claims: the frame clock pumps the runtime and a layout engine (yoga) in one process (`gui.host`); a 40 ms frame does not advance the clock and queued work drains before the next frame, with `uv_backend_timeout` reporting a pending timer (`gui.frame_clock`); the node tree is state that survives a frame (`gui.state`); an exception from a frame does not stop the frames (`gui.resilience`); a reload's second environment starts clean, which is what puts the state in N-API instance data rather than a process global (`gui.reload`); and descriptors 1/2 closed - the trap and the redirect fix (`gui.descriptor`). On the same host it builds the layer a product puts on top and pins it down: a retained tree driven by a binary op stream (`framework.mount`), incremental updates that cost 1 op instead of 62 and 0 when nothing changed (`framework.update`), hit testing with capture before bubble (`framework.events`), a protocol that rejects malformed frames instead of half-applying them (`framework.protocol`), and internationalization through the same pipeline - `zh-CN` labels, `Intl.NumberFormat`, pinyin collation and a cell-based text metric (`framework.i18n`). The framework's N-API module is reachable as `require('ui-native')` with no build step. On Windows the same framework also has a **window you can click** (`gui.window` is the self-test; see *Running the GUI demo* below) with two painters - GDI, and Skia behind `-DNODE_TEST_SKIA=ON` - where hover and press paint from native state, text wraps in the measure callback (`framework.text`), a scrolled, clipped viewport keeps its layout while the paint moves (`framework.scroll`; the wheel works in the demo), reordered lists keep their handles through keyed diffing (`framework.keys`), focus/Tab/keyboard use the same capture-bubble walk as the pointer (`framework.focus`), and IME composition keeps the preedit on screen until commit (`framework.ime`). |
 | `cases/host-call/` | The host calls a JavaScript function after `LoadEnvironment`, and the I/O that call starts is serviced by the loop the host pumps - the `nodejs/node#48760` report, re-measured. |
 | `cases/host-loop/` | The host owns the loop and pumps it itself - the UI-toolkit arrangement. |
 | `cases/install/` | The package holds what its config tells a consumer to link - and a shared install holds no archives. |
@@ -287,6 +288,48 @@ Fast runs skip the heavy label:
 ```sh
 ctest --test-dir build/x64-windows-static -C Release -LE node-suite --output-on-failure
 ```
+
+## Running the GUI demo
+
+The source this case executes is also published as a project to copy at `examples/gui/`; lint keeps
+the nine shared files byte-identical.
+
+`cases/gui` builds a window, not only a test. It is the same framework the cases assert - a retained
+tree in C++ driven by an op stream, a reconciler in JavaScript, capture/bubble events - with a Win32
+message loop standing in for the test's synthetic clock. Click the blue box: the handler runs, the
+tree is re-diffed (two ops for the whole frame), and the next paint shows the count. It starts in
+`zh-CN`; clicking the panel on the right swaps the whole tree between `zh-CN` and `en-US`, which is
+also the shortest demonstration of the ICU integration this port ships.
+
+Windows only, because it is the one platform where this repository has a window backend:
+
+```sh
+# after a configure/build of this project, from the build directory
+./cases/gui/Release/gui_window.exe "$OLDPWD/cases/gui/window-app.js"
+```
+
+With a preset build the binary is at `build/<preset>/cases/gui/gui_window.exe`, and the script
+argument can be any path to `cases/gui/window-app.js` - it is resolved by the host, not by the
+working directory. Closing the window ends the process; `--self-test` runs the same binary with a
+hidden window, posts a click through the real message queue and reads the pixel back, which is what
+CI runs:
+
+```sh
+./cases/gui/Release/gui_window.exe "$OLDPWD/cases/gui/window-app.js" --self-test
+# gui: window self-test [gdi] painted 5 frames, idle 0xff6030 -> hover 0xff7b4a -> press 0xd04f2a -> click 0x60a040
+```
+
+Move the mouse over the blue box and it lightens; hold the button and it darkens; release and the
+count increments. The wheel scrolls the right-hand panel, which is clipped to its viewport: rows
+outside it are not painted at all, and a click outside it does not reach them. **Tab** moves focus
+between the list rows (the focused one turns blue and gets a ring); **Enter** or **Space** selects it.
+The editable field above the right-hand panel takes a real IME composition: the preedit and its caret
+stay on screen until it is committed. With the Skia backend built (`-DNODE_TEST_SKIA=ON`, plus the manifest's `skia`
+feature) the same window comes from `gui_window_skia.exe`, and the self-test reports `[skia]`.
+
+On a machine with no desktop the self-test reports `unavailable` and exits 2, which ctest shows as
+*skipped* rather than passed - a window that cannot be created must not read as a window that was
+painted.
 
 ## Skip lists
 

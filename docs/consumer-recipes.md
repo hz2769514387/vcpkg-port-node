@@ -315,3 +315,209 @@ first build: the macOS deployment target comes from the dependency graph rather 
 Visual Studio 2022 or newer is required, and consuming this repository substitutes its build for
 twenty-one registry ports across the whole graph. Consuming it is also building it: the first
 configure costs tens of minutes.
+
+## 10. A GUI host: one process, one clock
+
+For a project to copy rather than read, `examples/gui/` is this section as code: the same nine files
+the cases execute, with a standalone CMakeLists and a README that says how to build them. The two
+copies are compared byte-for-byte by `tools/check_gui_example.py` in lint, so the example cannot
+become a version the tests no longer cover.
+
+A UI toolkit is the shape this port exists for, and it is different from every recipe above in one
+way: the host owns the main thread and the frame clock, and Node.js is the application runtime
+inside it, not the program. `test/cases/gui` is the working version of this section - one
+executable, a layout engine in the same process, and JavaScript driving the application.
+
+```cmake
+find_package(unofficial-node CONFIG REQUIRED)
+find_package(yoga CONFIG REQUIRED)        # a layout engine, or skia, or both
+find_package(libuv CONFIG REQUIRED)       # the host calls uv_run itself
+
+add_executable(app main.cpp binding.cpp)  # WIN32 on Windows; see the note below
+target_link_libraries(app PRIVATE
+  unofficial::node::node
+  yoga::yogacore
+  $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv> Threads::Threads)
+```
+
+**The frame clock.** Never `node::SpinEventLoop` - it hands the thread to the runtime until the loop
+empties, and a window cannot wait for that. Once per frame:
+
+```cpp
+uv_run(loop, UV_RUN_NOWAIT);        // timers, sockets, immediates: this frame's slice
+platform->DrainTasks(isolate);      // V8 microtasks and worker callbacks are not uv's
+```
+
+`UV_RUN_NOWAIT` never blocks, so the host supplies the waiting. On Windows there is no descriptor
+under IOCP to poll: wait with `MsgWaitForMultipleObjectsEx`, and use
+`min(uv_backend_timeout(loop), time_to_next_frame)` as the timeout. On macOS tick the same two calls
+from a `CFRunLoop` timer, because AppKit owns the main thread; on Linux poll `uv_backend_fd(loop)`
+together with your X11 or Wayland descriptor. Only the Windows arrangement is exercised by a case
+here; the other two are the documented shape, not a measured claim.
+
+**Two flags that are not optional for an application.** `kDisableNodeOptionsEnv` (an ambient
+`NODE_OPTIONS` in a developer shell must not change a shipped product) and `kNoDefaultSignalHandling`
+(a window or a service owns its shutdown; Node.js must not install SIGINT/SIGTERM handlers behind it).
+
+**The framework's native surface.** Compile your N-API module into the executable and register it -
+application authors then write `require('ui-native')` with no node-gyp, no SDK, no rebuild:
+
+```cpp
+node::AddLinkedBinding(env, "ui-native", UiNativeInit, NODE_API_DEFAULT_MODULE_API_VERSION);
+```
+
+```js
+// in the prelude the host evaluates before the application entry point
+const Module = require('node:module');
+const load = Module._load;
+Module._load = function (request) {
+  if (request === 'ui-native') return process._linkedBinding('ui-native');
+  return load.apply(this, arguments);
+};
+```
+
+`process._linkedBinding` is the supported accessor; the three lines above are all that makes
+`require` resolve it. Keep the module on N-API rather than raw V8: N-API has an ABI stability
+promise, so a Node.js upgrade does not rewrite your framework's boundary. Cross it **once per
+frame** - one call that takes the frame's operations and returns the result - not once per property.
+
+**The descriptor rule.** A GUI executable is `/SUBSYSTEM:WINDOWS` - `WIN32` in
+`add_executable`, which then needs `wWinMain` or `/ENTRY:mainCRTStartup` - and may own no console.
+If descriptors 1 and 2 are closed when the runtime starts, the next `open` in the process takes
+descriptor 1, so every `printf` and every `console.log` is written into that application file -
+silently: `process.stdout.isTTY` is `undefined`, `writable` is `true`, and nothing throws. Measured
+on a static Windows install: 2204 bytes of diagnostics written into a file the process had opened for
+its own use. `cases/gui` turns that measurement into a test (`gui.descriptor`): it starts the same
+executable twice, once with the descriptors closed and once with them redirected, and asserts that
+the file that took descriptor 1 catches the writes in the first run and stays empty in the second.
+Give the runtime a definite sink before `InitializeOncePerProcess`:
+
+```cpp
+std::freopen("NUL", "w", stdout);   // or your own log file
+std::freopen("NUL", "w", stderr);
+```
+
+**What the frame clock guarantees, and what it does not.** `cases/gui` asserts three of these on
+every leg. One frame is one host iteration, even when the frame's own code blocks for 40 ms - the
+host cannot advance while JavaScript runs, so a long frame is a delayed frame, not a reordered one.
+Work queued inside a frame (microtasks, promises, immediates) is drained before the next frame runs,
+which is what lets a state update and the paint it belongs to stay in that order. And
+`uv_backend_timeout` is 0 whenever the host has work queued, so it is a *cap*, not a sleep: a host
+that waits on a window message with `min(uv_backend_timeout(loop), frame_budget)` polls again
+immediately in that case, and that is the correct behaviour rather than a busy loop to fix.
+
+**State belongs to the environment, not to the process.** A framework's node tree outlives a frame
+but must not outlive the environment it was built for: a reload creates a second environment, and it
+has to start from the default tree rather than inherit the previous session's. N-API has the
+mechanism - `napi_set_instance_data` with a finalizer - and `gui.reload` runs two environments in one
+process to prove the second one is clean. A process global passes a single-environment test and then
+shows the previous session's layout after the first reload.
+
+**A framework layer, and what it costs.** The layer a product puts on top of the host is in
+`cases/gui` too, and it is the part worth copying: `core.cpp` keeps the retained tree and takes a
+binary **op stream** (`ui.apply(bytes)`), `framework.js` is a reconciler with `h()`, an index-based
+keyless diff, a root that owns the frame, and a press walk with capture then bubble. The numbers the
+cases assert: a 15-node tree mounts in **62 ops in one crossing**; changing one value costs **1 op**;
+a re-render with identical state costs **0 ops** and does not repaint; removing a child frees its
+subtree. Two protocol details that are easy to get wrong, both now tested: **colours must travel as
+u32** - a float32 property rounds `0xFF40A060` to `0xFF40A000` - and **Yoga's layout values are
+parent-relative**, so the display list and the hit test both accumulate the parent's origin, or every
+nested node answers the wrong rectangle.
+
+**Text is measured in cells, not bytes.** The demo application is localized (`zh-CN` and `en-US`,
+switched by a click), the counter goes through `Intl.NumberFormat`, and the list order is what
+`Intl.Collator` says it should be. The one thing that breaks the moment a non-ASCII string arrives is
+measurement: the first version of `core.cpp` sized text by its UTF-8 length, which made a
+three-character Chinese label 9 cells instead of 6 and pushed everything after it to the right. The
+metric now decodes UTF-8 and counts **terminal cells** - two for the East Asian wide and fullwidth
+blocks, none for combining marks - which is what a framework needs before it has a font to ask.
+`framework.i18n` asserts both halves: that ICU answers the localized month name, the pinyin
+collation order and the grouped number (a small-icu build does not), and that those strings reach
+the display list unchanged and are measured 48 / 40 / 32 px where the metric says they should be.
+
+**Keyed children keep identity across a reorder.** Without keys the reconciler matches children by
+position: a sort patches three text nodes in place, which is *cheaper* in ops and wrong, because the
+handle that used to be row `a` now shows `c` and every bit of state attached to it moved with the
+slot instead of the row. Give a child a `key` and the diff matches by key, emits a move (the core's
+INSERT already detaches before it attaches), and keeps the handles. `framework.keys` asserts one op
+for a three-row reorder, one op for a removal, and that an unkeyed reorder loses identity while
+spending more.
+
+**Focus and keys use the same walk as the pointer.** Focus is another native state (`setFocus`, a
+focus colour, no diff), clicking a focusable row takes it, Tab walks the tree in order with
+wrap-around and Shift+Tab backwards. A key is dispatched from the focused node up, capture first and
+bubble second, so a container can own shortcuts for its children. `framework.focus` drives all of
+it headlessly; the window maps `WM_KEYDOWN` for Tab, Enter, Space, Escape and the arrows into the
+same entry point.
+
+**IME composition is a sequence, and the preedit belongs to the UI.** An input method does not
+deliver a finished character: it starts a composition, sends the current string and caret on every
+keystroke, and finally commits or cancels. Every step goes through `walk` - the same capture/bubble
+route keys take - so the editable node can hold the preedit while its ancestors observe it. Only
+`commit` changes the field's value; `end` clears the preedit without it. The visible caret and the
+mixed-script string have to be measured by the same cell rule as everything else (`你` is two cells,
+`hao` three), which `framework.ime` asserts alongside the event order.
+
+A focus colour alone is not a focus indication everyone can see, so both renderers also draw a
+one-pixel ring around the focused box, in a contrasting colour chosen from the fill.
+
+**Hover and press are states, not events.** A pointer over a node, or a node held down, changes the
+colour that node paints - inside the core, with **zero ops and no JavaScript re-render**. What crosses
+the boundary is one question per mouse move: "did the hovered node change", so the host knows whether
+to repaint. Three props carry it (`color`, `hoverColor`, `pressColor`), the pressed state wins over the
+hover state, and a click is a press and a release on the **same** node - a state machine the case
+drives without a window (`framework.events`) and the window drives from `WM_LBUTTONDOWN` /
+`WM_LBUTTONUP`.
+
+**Text wrapping and truncation belong to the measure callback.** A renderer cannot decide where a
+paragraph breaks: the layout engine has to reserve the height before anything is painted. Text nodes
+therefore carry a Yoga measure function, and the core wraps inside it - break opportunities between
+any two East Asian characters (Chinese has no spaces), between words for Latin text, a closing
+punctuation that may not start a line, and an ellipsis when a single-line label does not fit. The
+display list hands the renderer the lines the engine decided on, plus the width those lines measure,
+because a stretched text node's box is the container's width and its glyphs are not.
+
+**Scrolling is a paint offset, not a layout input.** A scroll container has a definite viewport, a
+`clip` flag and a `scrollY` offset; its children keep the positions the layout engine gave them, and
+the offset moves the paint. Three layers have to agree, and `framework.scroll` asserts all three: the
+display list does not emit rows outside the viewport and stamps the clip rectangle on the ones it
+does, the hit test walks the same offset and refuses points outside the clip, and nothing in the
+layout changes when the offset moves (the node count and every height stay put). The offset is
+clamped in the core, which is the only place that knows both the content height and the viewport -
+the wheel handler just asks for a delta.
+
+Two flexbox facts that bite here, both now used by the demo: a scrolling panel needs a **definite**
+viewport height, because a column otherwise sizes itself to the content it is supposed to clip; and a
+flex child's default minimum is its content, so `minHeight: 0` is what lets a child be shorter than
+what it holds. Without either, the panel grows to 1042 px inside a 600 px window - measured.
+
+**Two painters, one display list.** The window draws through a `Renderer`: GDI always, Skia when the
+project is configured with `-DNODE_TEST_SKIA=ON` and the manifest's `skia` feature is installed. The
+Skia backend is the one that answers the font question properly: `SkFontMgr_New_DirectWrite()` gives
+the platform's typeface database, the preferred family comes from the locale (`Microsoft YaHei` for
+`zh-CN`, `Segoe UI` otherwise), and any character that family has no glyph for is looked up by code
+point with `matchFamilyStyleCharacter` and drawn as its own run. GDI's font *linking* does something
+similar behind your back, which is exactly why it is not the backend to rely on for a mixed-script UI.
+
+**An exception in a frame must not stop the clock.** Install `uncaughtException` on the host side
+(the prelude is the natural place), report it to the user, and keep pumping; `gui.resilience` throws
+from a frame's callback and asserts the following frames still run. Node.js reports the exception to
+that handler instead of taking the process down, which for a GUI is the difference between an error
+dialog and a vanished window.
+
+**Three things not to do.** Do not link a copy of a dependency libnode already externalizes - link
+the same vcpkg target, and you get one copy; a second build of it is what the port exists to
+prevent. Do not call into the isolate from another thread: `napi_threadsafe_function` queues a call
+onto the loop's thread, and `uv_async_send` only wakes it. Do not build Debug against a release-only
+install - use `RelWithDebInfo`, or a dual triplet; the config refuses the mismatch at configure time.
+
+**A window, on Windows.** `cases/gui` also builds `gui_window`: a Win32 window whose message loop is
+the frame clock, with `WM_LBUTTONDOWN` turned into `root.press`, `WM_SIZE` into a re-layout and
+`WM_PAINT` into a draw of the display list (GDI, double-buffered). It is the demo a person clicks,
+and `--self-test` runs the same binary with a hidden window so the drawing path is covered in CI.
+That is a window *backend*, not a window *system*: no GPU context, no IME, no text shaping - the
+sentence below still holds for the other two platforms.
+
+**What this does not cover.** A cross-platform window system, GPU contexts, text shaping and IME
+belong to the graphics and window layers, not to this port. Loading addons from a GUI host is section 7's `ENABLE_EXPORTS`
+requirement, unchanged.

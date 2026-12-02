@@ -43,6 +43,12 @@ jobs:
       - name: Repository hygiene
         run: python3 tools/check_repo.py
 
+      - name: The copyable GUI example is the code the tests execute
+        # examples/gui is what a consumer lifts into their own project; test/cases/gui is what the
+        # suite asserts. Nine files are shared byte-for-byte, so a comment edit on one side can no
+        # longer leave the other silently behind.
+        run: python3 tools/check_gui_example.py
+
       - name: The overlay table matches the ports
         # docs/overlay-replacements.md is what a consumer reads to learn what they will get by
         # depending on this port; it is prose, and prose drifts. The version columns are checked,

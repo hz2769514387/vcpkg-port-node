@@ -22,7 +22,7 @@
 #                     fs, workers, runtime - what a product does with the runtime once it
 #                     is linked: a module graph, command-line flags, shutdown, the
 #                     externalized dependencies behind the builtin modules, and V8.
-#   the host's side   embed, thread-loop, host-loop, host-call, lifecycle, multi-isolate,
+#   the host's side   embed, thread-loop, host-loop, host-call, gui, lifecycle, multi-isolate,
 #                     loop-wakeup, low-level, embedder-snapshot, addon, addon-cpp - repeated
 #                     runtimes, concurrent isolates, a loop driven and signalled by the host, a
 #                     host call into JavaScript, the lower-level environment API, the embedder
@@ -83,6 +83,15 @@ endif()
 option(NODE_TEST_SUITE
        "Register Node.js's own test suite as ctest cases (needs the node port's test-suite feature)"
        ON)
+
+# Off by default and deliberately so: the skia port is twenty packages of its own, and putting that
+# in every leg would change what a red leg means. The `skia` feature in this project's manifest
+# provides it, and a leg that wants the Skia-drawn window sets both -DVCPKG_MANIFEST_FEATURES=skia
+# and -DNODE_TEST_SKIA=ON. With the option on and skia absent, configure fails, which is the point:
+# a leg that asked for the graphics backend must not silently test the fallback.
+option(NODE_TEST_SKIA
+       "Also build the GUI window with the Skia backend (needs the test manifest's skia feature)"
+       OFF)
 
 set(NODE_TEST_SUITES
     "parallel,sequential,message,abort,async-hooks,known_issues,module-hooks,es-module,report"
@@ -169,6 +178,7 @@ add_subdirectory(cases/embedder-snapshot)
 add_subdirectory(cases/exit)
 add_subdirectory(cases/externalization)
 add_subdirectory(cases/fs)
+add_subdirectory(cases/gui)
 add_subdirectory(cases/host-call)
 add_subdirectory(cases/host-loop)
 add_subdirectory(cases/install)
