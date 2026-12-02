@@ -39,6 +39,7 @@
 #include <vector>
 
 #ifdef _WIN32
+#include <crtdbg.h>
 #include <fcntl.h>
 #include <io.h>
 #else
@@ -99,11 +100,30 @@ bool ReadGlobal(v8::Local<v8::Context> context, v8::Isolate* isolate, const char
 constexpr const char* kSentinelEnv = "GUI_DESCRIPTOR_SENTINEL";
 constexpr const char* kRedirectEnv = "GUI_DESCRIPTOR_REDIRECT";
 
+#ifdef _WIN32
+// A Debug process has to be told not to stop at its own assertion dialog. With descriptors 1 and 2
+// closed the CRT's report file has nowhere to go, and the default report mode for an assertion is a
+// modal box - which on a headless runner is not a dialog, it is a hang. Measured: gui.descriptor
+// timed out at 180 s on the windows-static Debug leg and nowhere else, because only the debug CRT
+// shows the box.
+void SilentInvalidParameter(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {}
+
+void SilenceCrtReports() {
+  _set_invalid_parameter_handler(&SilentInvalidParameter);
+  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_DEBUG);
+  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_DEBUG);
+  _CrtSetReportMode(_CRT_WARN, _CRTDBG_MODE_DEBUG);
+}
+#endif
+
 void ApplyDescriptorArrangement() {
   const char* sentinel = std::getenv(kSentinelEnv);
   if (sentinel == nullptr) {
     return;
   }
+#ifdef _WIN32
+  SilenceCrtReports();
+#endif
 #ifdef _WIN32
   _close(1);
   _close(2);

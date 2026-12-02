@@ -27,9 +27,15 @@ execute_process(
           "GUI_DESCRIPTOR_SENTINEL=${_trap_file}"
           "${EXE}" "${SCRIPT}" 1
   RESULT_VARIABLE _trap_rc
+  TIMEOUT 60
   OUTPUT_QUIET ERROR_QUIET)
 if(NOT _trap_rc EQUAL 0)
-  message(FATAL_ERROR "the trap run exited ${_trap_rc}, expected 0 - the process must survive having no console")
+  # A timeout arrives here as the string "Process terminated due to timeout"; saying so is the
+  # difference between a 60-second diagnosis and a 180-second mystery.
+  message(FATAL_ERROR
+    "the trap run exited ${_trap_rc}, expected 0 - the process must survive having no console. "
+    "A timeout means a Debug assertion dialog with nowhere to write to, which is what the CRT "
+    "report mode in main.cpp is there to prevent.")
 endif()
 file(SIZE "${_trap_file}" _trap_size)
 
@@ -40,6 +46,7 @@ execute_process(
           "GUI_DESCRIPTOR_REDIRECT=1"
           "${EXE}" "${SCRIPT}" 1
   RESULT_VARIABLE _fixed_rc
+  TIMEOUT 60
   OUTPUT_QUIET ERROR_QUIET)
 if(NOT _fixed_rc EQUAL 0)
   message(FATAL_ERROR "the redirected run exited ${_fixed_rc}, expected 0")
