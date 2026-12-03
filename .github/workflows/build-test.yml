@@ -71,6 +71,14 @@ on:
         required: false
         type: boolean
         default: false
+      configure-args:
+        description: >
+          Extra CMake arguments for this leg, space-separated, passed to the first configure and to
+          every per-configuration reconfigure. Empty for every leg except skia.yml's, which asks for
+          the Skia-drawn window (-DNODE_TEST_SKIA=ON) and for the manifest feature that provides Skia.
+        required: false
+        type: string
+        default: ""
       timeout-minutes:
         description: Job timeout. A dual-configuration (Debug) leg on a slow runner needs more than the default.
         required: false
@@ -112,6 +120,7 @@ jobs:
           triplet: ${{ inputs.triplet }}
           consumer-configs: ${{ inputs.consumer-configs }}
           suite-configs: ${{ inputs.suite-configs }}
+          configure-args: ${{ inputs.configure-args }}
           vcpkg-commit: ${{ inputs.vcpkg-commit }}
           # Evaluated here, after the checkout, and handed in: hashFiles is not something to
           # rely on inside a composite action.
@@ -122,6 +131,7 @@ jobs:
           preset: ${{ inputs.preset }}
           triplet: ${{ inputs.triplet }}
           config: ${{ inputs.consumer-configs }}
+          configure-args: ${{ inputs.configure-args }}
       - name: Build the consumer test project
         shell: bash
         working-directory: test
@@ -129,8 +139,15 @@ jobs:
           PRESET: ${{ inputs.preset }}
           TRIPLET: ${{ inputs.triplet }}
           CONFIGS: ${{ inputs.consumer-configs }}
+          CONFIGURE_ARGS: ${{ inputs.configure-args }}
         run: |
           set -euo pipefail
+          # The first configure already cached these, but repeating them keeps the build
+          # independent of how many times the tree has been configured.
+          extra=()
+          if [ -n "${CONFIGURE_ARGS:-}" ]; then
+            read -r -a extra <<< "$CONFIGURE_ARGS"
+          fi
           # One install of the port serves every configuration, so the loop is
           # the cheap part - the port is built once, above.
           #
@@ -144,7 +161,8 @@ jobs:
             echo "::group::consumer configuration $cfg"
             cmake --preset "$PRESET" \
                 -DVCPKG_TARGET_TRIPLET="$TRIPLET" \
-                -DCMAKE_BUILD_TYPE="$cfg"
+                -DCMAKE_BUILD_TYPE="$cfg" \
+                ${extra[@]+"${extra[@]}"}
             # tee'd as well: the port's own output lands in vcpkg's buildtrees, but this
             # step's output is the consumer's, and the first-error summary reads both.
             cmake --build --preset "$PRESET" --config "$cfg" 2>&1 \

@@ -492,7 +492,10 @@ flex child's default minimum is its content, so `minHeight: 0` is what lets a ch
 what it holds. Without either, the panel grows to 1042 px inside a 600 px window - measured.
 
 **Two painters, one display list.** The window draws through a `Renderer`: GDI always, Skia when the
-project is configured with `-DNODE_TEST_SKIA=ON` and the manifest's `skia` feature is installed. The
+project is configured with `-DNODE_TEST_SKIA=ON` and the manifest's `skia` feature is installed.
+`Renderer` has `Draw` and `Snapshot` on every platform and `Present` only on Windows - a device
+context is a Windows idea - which is what lets `gui.skia` assert the four pointer states from raw
+pixels on a Linux runner: the same display list, the same renderer, no window. The
 Skia backend is the one that answers the font question properly: `SkFontMgr_New_DirectWrite()` gives
 the platform's typeface database, the preferred family comes from the locale (`Microsoft YaHei` for
 `zh-CN`, `Segoe UI` otherwise), and any character that family has no glyph for is looked up by code

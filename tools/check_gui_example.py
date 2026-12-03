@@ -24,6 +24,7 @@ import tempfile
 
 SHARED = (
     "core.cpp",
+    "display_list.h",
     "framework.js",
     "main.cpp",
     "demo.js",

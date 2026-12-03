@@ -243,6 +243,27 @@ if(WIN32)
 
   if(NODE_TEST_SKIA)
     find_package(unofficial-skia CONFIG REQUIRED)
+    # Headless, cross-platform: the same display list and the same Skia renderer, read back through
+    # `Snapshot` instead of a device context. This is what a Linux runner can assert - a window is
+    # not - and it is the leg that keeps `render_skia.cpp` exercised outside Windows.
+    add_executable(gui_skia_smoke skia_smoke.cpp core.cpp render_skia.cpp)
+    target_compile_features(gui_skia_smoke PRIVATE cxx_std_20)
+    target_compile_definitions(gui_skia_smoke PRIVATE GUI_WITH_SKIA=1)
+    target_include_directories(gui_skia_smoke PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(gui_skia_smoke PRIVATE
+      unofficial::node::node
+      unofficial::skia::skia
+      yoga::yogacore
+      $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
+      Threads::Threads)
+
+    add_test(NAME gui.skia COMMAND gui_skia_smoke "${CMAKE_CURRENT_SOURCE_DIR}/window-app.js")
+    set_tests_properties(gui.skia PROPERTIES
+      PASS_REGULAR_EXPRESSION "gui: skia smoke \\[headless\\] painted [0-9]+ frames"
+      TIMEOUT 180
+      LABELS "smoke")
+
+    node_test_runtime_libs(gui_skia_smoke)
     add_executable(gui_window_skia WIN32 window.cpp core.cpp render_skia.cpp)
     target_compile_features(gui_window_skia PRIVATE cxx_std_20)
     target_compile_definitions(gui_window_skia PRIVATE GUI_WITH_SKIA=1)

@@ -26,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "docs", "ci.md")
 WORKFLOW_DIR = os.path.join(ROOT, ".github", "workflows")
 BUILD_TEST = "./.github/workflows/build-test.yml"
-WORKFLOWS = ("ci.yml", "debug.yml", "matrix.yml")
+WORKFLOWS = ("ci.yml", "debug.yml", "matrix.yml", "skia.yml")
 COLUMNS = 8
 
 
@@ -94,7 +94,7 @@ def main():
             failures += 1
 
     # A leg added to a workflow without a table row would never be compared above.
-    for workflow in ("ci.yml", "matrix.yml"):
+    for workflow in ("ci.yml", "matrix.yml", "skia.yml"):
         for name, _, triplet, _ in all_jobs[workflow]:
             if name not in matched[workflow]:
                 print(f"FAIL docs/ci.md: {workflow} job '{name}' ({triplet}) has no table row")

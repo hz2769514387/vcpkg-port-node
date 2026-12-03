@@ -42,6 +42,7 @@
 #include <string>
 #include <vector>
 
+#include "display_list.h"
 #include "renderer.h"
 
 // core.cpp: the retained tree and the op stream, registered as the linked binding `ui-native`.
@@ -89,31 +90,6 @@ class IsolateScope {
   std::optional<v8::Context::Scope> context_scope_;
 };
 
-std::wstring Widen(const v8::Local<v8::String>& value, v8::Isolate* isolate) {
-  v8::String::Utf8Value utf8(isolate, value);
-  if (*utf8 == nullptr) {
-    return {};
-  }
-  const int length = MultiByteToWideChar(CP_UTF8, 0, *utf8, -1, nullptr, 0);
-  if (length <= 1) {
-    return {};
-  }
-  std::wstring result(static_cast<size_t>(length - 1), L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, *utf8, -1, &result[0], length);
-  return result;
-}
-
-double Property(v8::Local<v8::Context> context, v8::Isolate* isolate, v8::Local<v8::Object> object,
-                const char* name) {
-  v8::Local<v8::Value> value;
-  if (!object->Get(context, v8::String::NewFromUtf8(isolate, name).ToLocalChecked())
-           .ToLocal(&value) ||
-      !value->IsNumber()) {
-    return 0.0;
-  }
-  return value.As<v8::Number>()->Value();
-}
-
 // Calls `__gui_frame(width, height)`. A null return means the frame is unchanged.
 bool RefreshDisplay() {
   if (g_app.frame_fn.IsEmpty()) {
@@ -131,56 +107,7 @@ bool RefreshDisplay() {
     return false;
   }
 
-  v8::Local<v8::Array> boxes = result.As<v8::Array>();
-  std::vector<DrawCommand> display;
-  display.reserve(boxes->Length());
-  for (uint32_t i = 0; i < boxes->Length(); ++i) {
-    v8::Local<v8::Value> entry;
-    if (!boxes->Get(context, i).ToLocal(&entry) || !entry->IsObject()) {
-      continue;
-    }
-    v8::Local<v8::Object> box = entry.As<v8::Object>();
-    DrawCommand command;
-    const double x = Property(context, g_app.isolate, box, "x");
-    const double y = Property(context, g_app.isolate, box, "y");
-    const double w = Property(context, g_app.isolate, box, "width");
-    const double h = Property(context, g_app.isolate, box, "height");
-    command.box = {static_cast<LONG>(x), static_cast<LONG>(y), static_cast<LONG>(x + w),
-                   static_cast<LONG>(y + h)};
-    command.argb = static_cast<uint32_t>(Property(context, g_app.isolate, box, "color"));
-    v8::Local<v8::Value> focused;
-    if (box->Get(context, v8::String::NewFromUtf8Literal(g_app.isolate, "focused")).ToLocal(&focused) &&
-        focused->IsBoolean()) {
-      command.focused = focused.As<v8::Boolean>()->Value();
-    }
-
-    v8::Local<v8::Value> clip;
-    if (box->Get(context, v8::String::NewFromUtf8Literal(g_app.isolate, "clip")).ToLocal(&clip) &&
-        clip->IsObject()) {
-      v8::Local<v8::Object> region = clip.As<v8::Object>();
-      const double left = Property(context, g_app.isolate, region, "x");
-      const double top = Property(context, g_app.isolate, region, "y");
-      command.clip = {static_cast<LONG>(left), static_cast<LONG>(top),
-                      static_cast<LONG>(left + Property(context, g_app.isolate, region, "width")),
-                      static_cast<LONG>(top + Property(context, g_app.isolate, region, "height"))};
-      command.has_clip = true;
-    }
-
-    v8::Local<v8::Value> lines;
-    if (box->Get(context, v8::String::NewFromUtf8Literal(g_app.isolate, "lines")).ToLocal(&lines) &&
-        lines->IsArray()) {
-      v8::Local<v8::Array> array = lines.As<v8::Array>();
-      command.fills = false;
-      for (uint32_t line = 0; line < array->Length(); ++line) {
-        v8::Local<v8::Value> text;
-        if (array->Get(context, line).ToLocal(&text) && text->IsString()) {
-          command.lines.push_back(Widen(text.As<v8::String>(), g_app.isolate));
-        }
-      }
-    }
-    display.push_back(std::move(command));
-  }
-  g_app.display = std::move(display);
+  g_app.display = gui::ReadDisplay(g_app.isolate, context, result.As<v8::Array>());
   g_app.frames += 1;
 
   if (!g_app.locale_fn.IsEmpty()) {
