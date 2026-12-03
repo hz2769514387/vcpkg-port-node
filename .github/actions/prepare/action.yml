@@ -212,12 +212,28 @@ runs:
         PACKAGES: ${{ inputs.apt-packages }}
       run: |
         set -euo pipefail
-        # Some ports in a dependency graph are autotools projects (gperf, behind Skia), and the
-        # runner image ships without the autotools. Asking for them here keeps the requirement next
-        # to the leg that has it, instead of assuming it of every image.
+        # Some ports in a dependency graph are autotools projects (gperf, behind Skia) and some ask
+        # pkg-config for system headers (gl.pc, GLES2/gl2.h); the runner image ships neither. Asking
+        # for them here keeps the requirement next to the leg that has it.
         sudo apt-get update -qq
+        # Package names move between Ubuntu releases - `libgles2-mesa-dev` in 22.04 became
+        # `libgles-dev` in 24.04 - and a leg should not fail because the image rolled forward.
+        # A name this image does not have is a warning naming it; the caller lists both spellings
+        # where they differ, and the one that exists installs.
+        known=""
+        for package in $PACKAGES; do
+          if apt-cache show "$package" >/dev/null 2>&1; then
+            known="$known $package"
+          else
+            echo "::warning::$package is not in this image's archive; skipping it"
+          fi
+        done
+        if [ -z "${known// /}" ]; then
+          echo "::error::none of the requested packages exist on this image: $PACKAGES"
+          exit 1
+        fi
         # shellcheck disable=SC2086  # the input is a package list; splitting is the point
-        sudo apt-get install -y -qq $PACKAGES
+        sudo apt-get install -y -qq $known
 
     - name: Ensure CMake 4 or newer (vcpkg's scripts need it)
       shell: bash

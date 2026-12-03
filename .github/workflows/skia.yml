@@ -97,11 +97,14 @@ jobs:
       preset: x64-linux
       triplet: x64-linux-release
       consumer-configs: Release
-      # Two rounds of system packages, each named by the build itself: the autotools for gperf, then
-      # the GL/EGL development packages because the port's `get_externals` resolves `gl` through
-      # pkg-config and a runner image ships no `gl.pc`. Both are cheap next to the Skia build, and
-      # both are requirements of the dependency graph rather than of this repository's code.
-      apt-packages: autoconf autoconf-archive automake libtool libgl-dev libegl-dev
+      # Every package here was named by the build itself, one round at a time: the autotools because
+      # gperf is not a CMake project, `libgl-dev` because the port's `get_externals` resolves `gl`
+      # through pkg-config and an image ships no `gl.pc`, and the GLES headers because Skia's EGL
+      # backend includes `GLES2/gl2.h`. Names differ between Ubuntu releases, so both spellings are
+      # listed and the prepare action installs whichever exist.
+      apt-packages: >-
+        autoconf autoconf-archive automake libtool
+        libgl-dev libegl-dev libgles-dev libgles2-mesa-dev
       configure-args: -DVCPKG_MANIFEST_FEATURES=skia -DNODE_TEST_SKIA=ON
       experimental: true
       timeout-minutes: 330
