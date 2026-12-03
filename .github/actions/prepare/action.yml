@@ -30,6 +30,13 @@ inputs:
     description: Configurations that also run Node.js's suite, for the report only.
     required: false
     default: ""
+  apt-packages:
+    description: >
+      Extra Debian packages to install on Linux, space-separated. Empty for every leg that builds
+      only this repository's ports; skia.yml needs the autotools, because the Skia dependency graph
+      builds gperf and gperf is not a CMake project.
+    required: false
+    default: ""
   vcpkg-commit:
     description: vcpkg commit to check out (ADR 0005 - the pin is the checkout).
     required: true
@@ -197,6 +204,20 @@ runs:
         sudo apt-get update -qq
         sudo apt-get install -y -qq lld
         ld.lld --version | head -n 1
+
+    - name: Install extra Debian packages (Linux)
+      if: runner.os == 'Linux' && inputs.apt-packages != ''
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.apt-packages }}
+      run: |
+        set -euo pipefail
+        # Some ports in a dependency graph are autotools projects (gperf, behind Skia), and the
+        # runner image ships without the autotools. Asking for them here keeps the requirement next
+        # to the leg that has it, instead of assuming it of every image.
+        sudo apt-get update -qq
+        # shellcheck disable=SC2086  # the input is a package list; splitting is the point
+        sudo apt-get install -y -qq $PACKAGES
 
     - name: Ensure CMake 4 or newer (vcpkg's scripts need it)
       shell: bash

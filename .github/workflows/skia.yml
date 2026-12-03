@@ -85,6 +85,10 @@ jobs:
       experimental: true
       timeout-minutes: 330
 
+  # The first run of this leg failed in the install, not in our code: Skia's graph reaches gperf,
+  # gperf is an autotools project, and the runner image ships without autoconf/automake/libtool. So
+  # the leg asks for them. If the graph turns out to need another system package, it will say so the
+  # same way - one dependency name, in the configure log, before anything of ours is compiled.
   linux-skia:
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
@@ -93,6 +97,7 @@ jobs:
       preset: x64-linux
       triplet: x64-linux-release
       consumer-configs: Release
+      apt-packages: autoconf autoconf-archive automake libtool
       configure-args: -DVCPKG_MANIFEST_FEATURES=skia -DNODE_TEST_SKIA=ON
       experimental: true
       timeout-minutes: 330

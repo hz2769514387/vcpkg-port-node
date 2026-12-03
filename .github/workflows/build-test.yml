@@ -71,6 +71,13 @@ on:
         required: false
         type: boolean
         default: false
+      apt-packages:
+        description: >
+          Extra Debian packages for the Linux leg, space-separated, installed while preparing it.
+          Empty for every leg of ci.yml, debug.yml and matrix.yml; skia.yml asks for the autotools.
+        required: false
+        type: string
+        default: ""
       configure-args:
         description: >
           Extra CMake arguments for this leg, space-separated, passed to the first configure and to
@@ -120,6 +127,7 @@ jobs:
           triplet: ${{ inputs.triplet }}
           consumer-configs: ${{ inputs.consumer-configs }}
           suite-configs: ${{ inputs.suite-configs }}
+          apt-packages: ${{ inputs.apt-packages }}
           configure-args: ${{ inputs.configure-args }}
           vcpkg-commit: ${{ inputs.vcpkg-commit }}
           # Evaluated here, after the checkout, and handed in: hashFiles is not something to
