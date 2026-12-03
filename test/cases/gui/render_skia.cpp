@@ -67,17 +67,6 @@ uint32_t Decode(const std::string& text, size_t at, size_t* length) {
          (at + 3 < text.size() ? (static_cast<unsigned char>(text[at + 3]) & 0x3Fu) : 0);
 }
 
-std::wstring Widen(const std::string& utf8) {
-  if (utf8.empty()) {
-    return {};
-  }
-  const int length = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()),
-                                         nullptr, 0);
-  std::wstring wide(static_cast<size_t>(length), L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), &wide[0], length);
-  return wide;
-}
-
 // The family a locale prefers before fallback starts. Skia's font manager would find the glyphs
 // anyway; naming the family is what decides *which* of several CJK faces is used, and that is a
 // locale question, not a glyph-coverage one.
@@ -229,18 +218,6 @@ class SkiaRenderer final : public Renderer {
     const int luminance =
         ((argb >> 16) & 0xff) * 30 + ((argb >> 8) & 0xff) * 59 + (argb & 0xff) * 11;
     return luminance < 12800;
-  }
-
-  static std::string WideToUtf8(const std::wstring& wide) {
-    if (wide.empty()) {
-      return {};
-    }
-    const int length = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()),
-                                           nullptr, 0, nullptr, nullptr);
-    std::string utf8(static_cast<size_t>(length), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()), &utf8[0], length,
-                        nullptr, nullptr);
-    return utf8;
   }
 
   // One line, split into runs of one typeface each. This is the fallback: the preferred family
