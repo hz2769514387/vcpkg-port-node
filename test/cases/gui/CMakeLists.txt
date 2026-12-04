@@ -219,6 +219,13 @@ node_test_runtime_libs(gui_app)
 #
 # Windows only: a window system is not something this case claims to prove on the other two, and a
 # runner without a desktop reports a skip (exit 2) rather than a pass.
+# Skia is looked up once, before the two blocks that use its imported target: the window's second
+# painter below, and the headless renderer every platform builds. `-DNODE_TEST_SKIA=ON` without the
+# manifest's `skia` feature fails here, loudly, instead of quietly building GDI only.
+if(NODE_TEST_SKIA)
+  find_package(unofficial-skia CONFIG REQUIRED)
+endif()
+
 if(WIN32)
   # One window, two painters. `render_gdi.cpp` always exists, which is what lets the self-test assert
   # pixels on every Windows leg; `render_skia.cpp` is compiled only when the project was configured
@@ -242,7 +249,6 @@ if(WIN32)
   node_test_runtime_libs(gui_window)
 
   if(NODE_TEST_SKIA)
-    find_package(unofficial-skia CONFIG REQUIRED)
     add_executable(gui_window_skia WIN32 window.cpp core.cpp render_skia.cpp)
     target_compile_features(gui_window_skia PRIVATE cxx_std_20)
     target_compile_definitions(gui_window_skia PRIVATE GUI_WITH_SKIA=1)
@@ -264,6 +270,37 @@ if(WIN32)
 
     node_test_runtime_libs(gui_window_skia)
   endif()
+endif()
+
+# --- the Skia painter without a window -------------------------------------------------------------
+#
+# Outside `if(WIN32)` on purpose. The smoke test was first written inside it, and the Linux leg then
+# passed while building nothing of it - the exact trap this case is supposed to close: a leg that
+# installs Skia and never compiles `render_skia.cpp` proves only that the port's dependency graph
+# resolves. `Snapshot` is what makes the renderer assertable without a device context, so it belongs
+# here, where a platform without one can still run it.
+if(NODE_TEST_SKIA)
+  # Headless, cross-platform: the same display list and the same Skia renderer, read back through
+  # `Snapshot` instead of a device context. This is what a Linux runner can assert - a window is
+  # not - and it is the leg that keeps `render_skia.cpp` exercised outside Windows.
+  add_executable(gui_skia_smoke skia_smoke.cpp core.cpp render_skia.cpp)
+  target_compile_features(gui_skia_smoke PRIVATE cxx_std_20)
+  target_compile_definitions(gui_skia_smoke PRIVATE GUI_WITH_SKIA=1)
+  target_include_directories(gui_skia_smoke PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(gui_skia_smoke PRIVATE
+    unofficial::node::node
+    unofficial::skia::skia
+    yoga::yogacore
+    $<IF:$<TARGET_EXISTS:libuv::uv_a>,libuv::uv_a,libuv::uv>
+    Threads::Threads)
+
+  add_test(NAME gui.skia COMMAND gui_skia_smoke "${CMAKE_CURRENT_SOURCE_DIR}/window-app.js")
+  set_tests_properties(gui.skia PROPERTIES
+    PASS_REGULAR_EXPRESSION "gui: skia smoke \\[headless\\] painted [0-9]+ frames"
+    TIMEOUT 180
+    LABELS "smoke")
+
+  node_test_runtime_libs(gui_skia_smoke)
 endif()
 
 # Its DLLs live next to the library, not next to this executable (Windows shared only).

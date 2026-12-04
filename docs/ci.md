@@ -16,6 +16,7 @@ here ([0002](decisions/0002-node-version-policy.md), [0003](decisions/0003-vcpkg
 | `ci.yml` | a build-affecting push or pull request, manual | tens of minutes to a few hours per leg | the port **builds and can be consumed**, as a Release and as a RelWithDebInfo consumer, and **what was built is still Node.js** - Node.js's own suite runs on the Release consumer of every leg |
 | `debug.yml` | a build-affecting push or pull request, weekly, manual | about twice `ci.yml` per leg | the same for the **Debug** configuration, which needs a Debug library and therefore its own install |
 | `matrix.yml` | a build-affecting push or pull request, weekly, manual | about twice `ci.yml` per leg | the rest of the matrix: the **dynamic CRT** on Windows, a **shared libnode** on every platform, and the **clang-cl dependency graph** on Windows |
+| `skia.yml` | a build-affecting push or pull request, weekly, manual | like `ci.yml` per leg, plus the Skia dependency graph | the **Skia painter** of the GUI host builds and paints, on Windows and Linux. Non-blocking: a failure says nothing about the port's delivery, and the workflow is separate so it cannot change what "the matrix is green" means (issue #158) |
 | `node-release-watch.yml` | daily (06:23 UTC), manual | seconds | whether upstream has published a newer Node.js release (ADR 0002) |
 | `vcpkg-release-watch.yml` | daily (06:53 UTC), manual | seconds | whether upstream has published a newer vcpkg release (docs/versioning.md) |
 
@@ -238,6 +239,8 @@ The Blocking column is checked against each job's `experimental` input by
 | `ci.yml` | x64 Windows | `windows-2022` | `x64-windows-static` | `x64-windows-static-release` | Release, RelWithDebInfo | Release | yes |
 | `ci.yml` | arm64 Windows | `windows-11-arm` | `arm64-windows-static` | `arm64-windows-static-release` | Release, RelWithDebInfo | Release | yes |
 | `ci.yml` | x64 Linux | `ubuntu-latest` | `x64-linux` | `x64-linux-release` | Release, RelWithDebInfo | Release | yes |
+| `skia.yml` | x64 Windows | `windows-2022` | `x64-windows-static` | `x64-windows-static-release` | Release | none | no |
+| `skia.yml` | x64 Linux | `ubuntu-latest` | `x64-linux` | `x64-linux-release` | Release | none | no |
 | `ci.yml` | arm64 Linux | `ubuntu-24.04-arm` | `arm64-linux` | `arm64-linux-release` | Release, RelWithDebInfo | Release | yes |
 | `ci.yml` | arm64 macOS | `macos-latest` | `arm64-osx` | `arm64-osx-release` | Release, RelWithDebInfo | Release | yes |
 | `ci.yml` | x64 macOS | `macos-15` | `x64-osx` | `x64-osx-release` | Release, RelWithDebInfo | Release | yes |
@@ -332,6 +335,27 @@ Build presets in `test/CMakePresets.json` deliberately carry no `configuration`:
 multi-config generator (Visual Studio) the configuration comes from `cmake --build --config`
 and `ctest -C`, and on a single-config one from `CMAKE_BUILD_TYPE` at configure time. Stating
 it in the preset as well would give two answers to the same question.
+
+### The Skia cell
+
+`skia.yml` builds the GUI window's second painter (`test/cases/gui/render_skia.cpp`), which needs
+something no other leg does: the manifest's `skia` feature, an optional dependency graph of about
+twenty packages. That is why it is a workflow of its own rather than two more rows above - a leg
+that installs Skia changes what a green matrix costs, and this one is `experimental` for the same
+reason the `/MD` cells are: a failure here is worth an issue, not a blocked merge.
+
+Two tests come out of it, and the difference between them is the point:
+
+- `gui.window_skia` - Windows only. A real window, `WM_*` messages, pixels read back through a device
+  context. The end-to-end one.
+- `gui.skia` - every platform. The same display list and the same renderer with `Renderer::Snapshot`
+  instead of `Present`: the four pointer states are asserted from raw pixels on a Linux runner that
+  has no window to create. Without it a Linux leg would install Skia and test nothing, which is worse
+  than not having the leg.
+
+The suite does not run here (`suite-configs` empty). This leg answers "does the backend build and
+paint", not "is this still Node.js"; the other workflows answer that, and a second suite run per
+commit is two hours for the same answer.
 
 ## 4. What the tests assert, and what they do not
 

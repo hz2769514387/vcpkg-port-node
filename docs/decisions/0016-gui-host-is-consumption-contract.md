@@ -77,10 +77,12 @@ application runtime, is a supported consumption shape, and it is verified by CI.
   changes the value).
 - The window has two painters behind one `Renderer` interface. GDI is always built and is what the
   self-test asserts a pixel on; Skia is built only with `-DNODE_TEST_SKIA=ON` and the manifest's
-  `skia` feature, and is where the font question is answered properly (DirectWrite, a preferred
-  family per locale, per-code-point fallback). The two backends consume the same display list, which
-  is the property that keeps them from drifting: `gui.window` and `gui.window_skia` assert the same
-  four colours in the same order.
+  `skia` feature, and is where the font question is answered properly (a system font manager per
+  platform, a preferred family per locale, per-code-point fallback). The two backends consume the
+  same display list, which is the property that keeps them from drifting: `gui.window` and
+  `gui.window_skia` assert the same four colours in the same order, and `gui.skia` asserts them
+  again through `Renderer::Snapshot` on platforms where no window exists - `skia.yml` runs it on
+  Linux, which is the only place `render_skia.cpp`'s font fallback is exercised outside Windows.
 - `yoga` joins `test/vcpkg.json` as an ordinary dependency. It is a small CMake port - 22 s measured
   on Windows - and the case needs a real third-party layout engine rather than a stand-in.
 - `docs/consumer-recipes.md` §10 states the shape, including the descriptor rule the case cannot

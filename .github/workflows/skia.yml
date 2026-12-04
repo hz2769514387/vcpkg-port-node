@@ -1,0 +1,110 @@
+name: Skia
+
+# The graphics backend of the GUI host (issue #158). `test/cases/gui/` builds two windows: `gui_window`
+# draws with GDI and runs on every Windows leg of the other workflows, and `gui_window_skia` draws the
+# same display list through Skia - which is the only configuration where the font-fallback code is
+# compiled at all, so without a leg it is a claim nothing executes.
+#
+# Why it is its own workflow rather than two more cells in matrix.yml:
+#
+#   * it needs something no other leg needs - the manifest's `skia` feature, which is an optional
+#     dependency graph of about twenty packages - and a leg that installs it changes what "the matrix
+#     is green" means for every other cell;
+#   * it is **experimental**: a failure here says nothing about the port's delivery, and `matrix.yml`
+#     is the place where the difference between blocking and non-blocking is reviewed. Two workflows
+#     that both fail the run when a non-blocking leg breaks would blur that.
+#
+# Windows and Linux only. macOS would need a third runner image for a backend that is already covered
+# on two platforms, and the hosted macOS arm64 pool is capacity-constrained (annotations on run
+# 46907533762).
+#
+# The suite is not run here (`suite-configs` empty): this leg answers "does the Skia backend build and
+# paint correctly", not "is this still Node.js" - the other workflows answer that, and a second full
+# suite run per commit is two hours for the same answer.
+#
+# Two tests come out of it, and they are not the same test:
+#
+#   * `gui.window_skia` - Windows only: a real window, WM_* messages, pixels read back from a device
+#     context. This is the end-to-end one.
+#   * `gui.skia` - everywhere: the same display list and the same renderer with `Snapshot` instead of a
+#     device context, so the four pointer states are asserted from raw pixels on a Linux runner that
+#     has no window to create. Without it, a Linux leg would install Skia and test nothing.
+
+on:
+  push:
+    branches:
+      - main
+      - "*_vcpkg-*"
+    paths:
+      - 'ports/**'
+      - 'test/**'
+      - 'tools/**'
+      - '.github/**'
+      - 'versions.json'
+      - 'versions/**'
+  pull_request:
+    paths:
+      - 'ports/**'
+      - 'test/**'
+      - 'tools/**'
+      - '.github/**'
+      - 'versions.json'
+      - 'versions/**'
+  schedule:
+    # Weekly, like matrix.yml: the Skia leg is the one that can rot without a push, because the
+    # dependency graph it installs is the largest and the least exercised.
+    - cron: '37 5 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: skia-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # One job per platform, not a matrix: a caller of a reusable workflow cannot carry a matrix or
+  # continue-on-error - the file parses and then produces a run with zero jobs - so `experimental`
+  # travels as an input and the called workflow applies it to its own job (docs/ci.md §2).
+
+  windows-skia:
+    uses: ./.github/workflows/build-test.yml
+    secrets: inherit
+    with:
+      runner: windows-2022
+      preset: x64-windows-static
+      triplet: x64-windows-static-release
+      consumer-configs: Release
+      expect-arch: x64
+      # The two arguments that make this leg different from every other one: the manifest feature
+      # provides Skia, the option compiles `render_skia.cpp` and registers `gui.window_skia`.
+      # Naming the feature here as well as in the option is deliberate - the option without the
+      # feature fails at `find_package`, loudly, instead of silently falling back to GDI.
+      configure-args: -DVCPKG_MANIFEST_FEATURES=skia -DNODE_TEST_SKIA=ON
+      experimental: true
+      timeout-minutes: 330
+
+  # The first run of this leg failed in the install, not in our code: Skia's graph reaches gperf,
+  # gperf is an autotools project, and the runner image ships without autoconf/automake/libtool. So
+  # the leg asks for them. If the graph turns out to need another system package, it will say so the
+  # same way - one dependency name, in the configure log, before anything of ours is compiled.
+  linux-skia:
+    uses: ./.github/workflows/build-test.yml
+    secrets: inherit
+    with:
+      runner: ubuntu-latest
+      preset: x64-linux
+      triplet: x64-linux-release
+      consumer-configs: Release
+      # Every package here was named by the build itself, one round at a time: the autotools because
+      # gperf is not a CMake project, `libgl-dev` because the port's `get_externals` resolves `gl`
+      # through pkg-config and an image ships no `gl.pc`, and the GLES headers because Skia's EGL
+      # backend includes `GLES2/gl2.h`. Names differ between Ubuntu releases, so both spellings are
+      # listed and the prepare action installs whichever exist.
+      apt-packages: >-
+        autoconf autoconf-archive automake libtool
+        libgl-dev libegl-dev libgles-dev libgles2-mesa-dev
+      configure-args: -DVCPKG_MANIFEST_FEATURES=skia -DNODE_TEST_SKIA=ON
+      experimental: true
+      timeout-minutes: 330

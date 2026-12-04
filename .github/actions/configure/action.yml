@@ -19,6 +19,13 @@ inputs:
   config:
     description: First consumer configuration; its value seeds CMAKE_BUILD_TYPE.
     required: true
+  configure-args:
+    description: >
+      Extra CMake arguments for this leg, space-separated, for example
+      "-DNODE_TEST_SKIA=ON -DVCPKG_MANIFEST_FEATURES=skia". Empty for every leg of
+      ci.yml, debug.yml and matrix.yml; only skia.yml sets it.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -30,8 +37,15 @@ runs:
         PRESET: ${{ inputs.preset }}
         TRIPLET: ${{ inputs.triplet }}
         CONFIG: ${{ inputs.config }}
+        CONFIGURE_ARGS: ${{ inputs.configure-args }}
       run: |
         set -euo pipefail
+        # Split into an array: an unquoted expansion would re-split anything containing a
+        # space, and an empty value would otherwise arrive as one zero-length argument.
+        extra=()
+        if [ -n "${CONFIGURE_ARGS:-}" ]; then
+          read -r -a extra <<< "$CONFIGURE_ARGS"
+        fi
         # CMAKE_BUILD_TYPE is the *first* configuration in the list. On a
         # multi-config generator (Visual Studio) it is not what decides the
         # build - every configuration is available in one tree - and on a
@@ -66,7 +80,8 @@ runs:
           attempt_no="$attempt"
           if cmake --preset "$PRESET" \
                -DVCPKG_TARGET_TRIPLET="$TRIPLET" \
-               -DCMAKE_BUILD_TYPE="$FIRST_CONFIG" 2>&1 | tee "$log"; then
+               -DCMAKE_BUILD_TYPE="$FIRST_CONFIG" \
+               ${extra[@]+"${extra[@]}"} 2>&1 | tee "$log"; then
             echo "configure succeeded on attempt $attempt"
             exit 0
           fi

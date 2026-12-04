@@ -8,6 +8,8 @@
 // should be this code, not a side effect of GDI's font linking.
 #include "renderer.h"
 
+#include <cstring>
+
 #include <include/core/SkCanvas.h>
 #include <include/core/SkColor.h>
 #include <include/core/SkFont.h>
@@ -19,7 +21,17 @@
 #include <include/core/SkSurface.h>
 #include <include/core/SkTextBlob.h>
 #include <include/core/SkTypeface.h>
+
+// One factory per platform, because Skia has no default font manager any more: the typeface database
+// is whichever system one the build was configured with. That choice *is* the font fallback.
+#if defined(_WIN32)
 #include <include/ports/SkTypeface_win.h>
+#elif defined(__APPLE__)
+#include <include/ports/SkFontMgr_mac_ct.h>
+#else
+#include <include/ports/SkFontMgr_fontconfig.h>
+#include <include/ports/SkFontScanner_FreeType.h>
+#endif
 
 namespace {
 
@@ -55,17 +67,6 @@ uint32_t Decode(const std::string& text, size_t at, size_t* length) {
          (at + 3 < text.size() ? (static_cast<unsigned char>(text[at + 3]) & 0x3Fu) : 0);
 }
 
-std::wstring Widen(const std::string& utf8) {
-  if (utf8.empty()) {
-    return {};
-  }
-  const int length = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()),
-                                         nullptr, 0);
-  std::wstring wide(static_cast<size_t>(length), L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), &wide[0], length);
-  return wide;
-}
-
 // The family a locale prefers before fallback starts. Skia's font manager would find the glyphs
 // anyway; naming the family is what decides *which* of several CJK faces is used, and that is a
 // locale question, not a glyph-coverage one.
@@ -97,10 +98,15 @@ const char* LocaleTag(const std::string& locale) {
 
 class SkiaRenderer final : public Renderer {
  public:
-  // Skia has no `SkFontMgr::RefDefault()` any more: the manager is platform-specific, and on
-  // Windows it is the DirectWrite one. That choice is the font fallback: the same database the rest
-  // of the system uses, asked per character.
-  SkiaRenderer() : font_manager_(SkFontMgr_New_DirectWrite()) {}
+  SkiaRenderer() {
+#if defined(_WIN32)
+    font_manager_ = SkFontMgr_New_DirectWrite();
+#elif defined(__APPLE__)
+    font_manager_ = SkFontMgr_New_CoreText(nullptr);
+#else
+    font_manager_ = SkFontMgr_New_FontConfig(nullptr, SkFontScanner_Make_FreeType());
+#endif
+  }
 
   void Resize(int width, int height) override {
     if (surface_ != nullptr && width == width_ && height == height_) {
@@ -151,8 +157,8 @@ class SkiaRenderer final : public Renderer {
       }
       paint.setColor(IsDark(command.argb) ? SK_ColorWHITE : SK_ColorBLACK);
       float y = static_cast<float>(command.box.top) + kFontSize;
-      for (const std::wstring& wide : command.lines) {
-        DrawLine(canvas, WideToUtf8(wide), static_cast<float>(command.box.left), y, locale, paint);
+      for (const std::string& line : command.lines) {
+        DrawLine(canvas, line, static_cast<float>(command.box.left), y, locale, paint);
         y += 16.0f;
       }
       if (command.focused) {
@@ -168,6 +174,25 @@ class SkiaRenderer final : public Renderer {
     }
   }
 
+  void Snapshot(std::vector<uint32_t>* pixels, int* width, int* height) override {
+    *width = width_;
+    *height = height_;
+    pixels->assign(static_cast<size_t>(width_) * static_cast<size_t>(height_), 0xFF000000u);
+    if (surface_ == nullptr) {
+      return;
+    }
+    SkPixmap pixmap;
+    if (!surface_->peekPixels(&pixmap)) {
+      return;
+    }
+    for (int y = 0; y < pixmap.height(); ++y) {
+      const uint32_t* row = pixmap.addr32(0, y);
+      std::memcpy(pixels->data() + static_cast<size_t>(y) * static_cast<size_t>(pixmap.width()), row,
+                  sizeof(uint32_t) * static_cast<size_t>(pixmap.width()));
+    }
+  }
+
+#ifdef _WIN32
   void Present(HDC target) override {
     if (surface_ == nullptr) {
       return;
@@ -186,24 +211,13 @@ class SkiaRenderer final : public Renderer {
     StretchDIBits(target, 0, 0, width_, height_, 0, 0, pixels.width(), pixels.height(),
                   pixels.addr(), &info, DIB_RGB_COLORS, SRCCOPY);
   }
+#endif
 
  private:
   static bool IsDark(uint32_t argb) {
     const int luminance =
         ((argb >> 16) & 0xff) * 30 + ((argb >> 8) & 0xff) * 59 + (argb & 0xff) * 11;
     return luminance < 12800;
-  }
-
-  static std::string WideToUtf8(const std::wstring& wide) {
-    if (wide.empty()) {
-      return {};
-    }
-    const int length = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()),
-                                           nullptr, 0, nullptr, nullptr);
-    std::string utf8(static_cast<size_t>(length), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()), &utf8[0], length,
-                        nullptr, nullptr);
-    return utf8;
   }
 
   // One line, split into runs of one typeface each. This is the fallback: the preferred family

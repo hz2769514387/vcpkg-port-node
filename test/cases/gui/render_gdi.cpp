@@ -11,6 +11,17 @@ COLORREF ToColorRef(uint32_t argb) {
   return RGB((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff);
 }
 
+std::wstring Wide(const std::string& utf8) {
+  if (utf8.empty()) {
+    return {};
+  }
+  const int length = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()),
+                                         nullptr, 0);
+  std::wstring wide(static_cast<size_t>(length), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), static_cast<int>(utf8.size()), &wide[0], length);
+  return wide;
+}
+
 bool IsDark(uint32_t argb) {
   const int luminance = ((argb >> 16) & 0xff) * 30 + ((argb >> 8) & 0xff) * 59 + (argb & 0xff) * 11;
   return luminance < 12800;
@@ -81,11 +92,12 @@ class GdiRenderer final : public Renderer {
       }
       SetTextColor(memory_, IsDark(command.argb) ? RGB(240, 240, 240) : RGB(20, 20, 20));
       int y = command.box.top;
-      for (const std::wstring& line : command.lines) {
+      for (const std::string& line : command.lines) {
         RECT box = command.box;
         box.top = y;
         box.bottom = y + 16;
-        DrawTextW(memory_, line.c_str(), -1, &box, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
+        const std::wstring wide = Wide(line);
+        DrawTextW(memory_, wide.c_str(), -1, &box, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
         y += 16;
       }
       if (command.focused) {
@@ -104,6 +116,24 @@ class GdiRenderer final : public Renderer {
     if (memory_ != nullptr) {
       BitBlt(target, 0, 0, width_, height_, memory_, 0, 0, SRCCOPY);
     }
+  }
+
+  void Snapshot(std::vector<uint32_t>* pixels, int* width, int* height) override {
+    *width = width_;
+    *height = height_;
+    pixels->assign(static_cast<size_t>(width_) * static_cast<size_t>(height_), 0xFF000000u);
+    if (bitmap_ == nullptr) {
+      return;
+    }
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width_;
+    info.bmiHeader.biHeight = -height_;  // top-down
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    GetDIBits(memory_, bitmap_, 0, static_cast<UINT>(height_), pixels->data(), &info,
+              DIB_RGB_COLORS);
   }
 
  private:
