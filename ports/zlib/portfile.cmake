@@ -37,6 +37,13 @@ vcpkg_from_git(
         0005-arm64-windows-msvc.patch
 )
 
+# 1.4's CMake path reads win32/zlib.def unconditionally (CMakeLists.txt:198), but Chromium
+# removed the file from the tree - its own build is GN, which does not use it. Node's tree keeps
+# it for its gyp build, so the file restored here is node's own copy: without it the configure
+# fails on every platform, and with it the Windows DLL gets the export list Node's build uses.
+file(INSTALL "${CMAKE_CURRENT_LIST_DIR}/win32-zlib.def"
+    DESTINATION "${SOURCE_PATH}/win32" RENAME zlib.def)
+
 string(COMPARE EQUAL "${VCPKG_LIBRARY_LINKAGE}" "dynamic" ZLIB_BUILD_SHARED)
 string(COMPARE EQUAL "${VCPKG_LIBRARY_LINKAGE}" "static" ZLIB_BUILD_STATIC)
 

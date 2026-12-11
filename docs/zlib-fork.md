@@ -28,7 +28,7 @@ fork against node's `deps/zlib` file by file at 1.4:
 | files identical | 141 |
 | files differing | 1 - `zconf.h`, where node comments out the `#include "chromeconf.h"` line (patch 0004 removes that block outright, which is the same thing more thoroughly) |
 | files only in the fork | 53, essentially all of `contrib/`, `google/`, `patches/` and `test/`, which node prunes |
-| files only in node | 2 - `zlib.gyp` and `win32/zlib.def`, node's own build inputs |
+| files only in node | 2 - `zlib.gyp` and `win32/zlib.def`, node's own build inputs. The port restores `win32/zlib.def` into the source tree: 1.4's CMake path reads it unconditionally while Chromium removed it (their build is GN), and node's copy is the export list the Windows DLL wants |
 
 The URL is Gitiles' view of the directory *as a repository*: each of its commits holds only
 `third_party/zlib`, and their SHAs are not the ones `chromium/src` uses - the previous pin,
