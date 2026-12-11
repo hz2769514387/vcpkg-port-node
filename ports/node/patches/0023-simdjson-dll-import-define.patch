@@ -1,10 +1,11 @@
 diff --git a/configure.py b/configure.py
 --- a/configure.py
 +++ b/configure.py
-@@ -2930,6 +2930,23 @@
-   'conditions': [],
- }
- 
+@@ -3043,6 +3043,24 @@ if sys.platform == 'win32' and 'clang-cl' in (CC + CXX):
+     ['CC', _unquote_path(CC)],
+     ['CXX', _unquote_path(CXX)],
+   ]
++
 +# A dependency that is a DLL on Windows needs a define on the *consuming* side, and gyp is a
 +# consumer that never sees the dependency's CMake INTERFACE.  vcpkg's simdjson target carries
 +# SIMDJSON_USING_WINDOWS_DYNAMIC_LIBRARY=1 for exactly that reason; two of the globals node
@@ -22,6 +23,6 @@ diff --git a/configure.py b/configure.py
 +if os.environ.get('NODE_PORT_SIMDJSON_USING_DLL'):
 +  output['defines'] += ['SIMDJSON_USING_WINDOWS_DYNAMIC_LIBRARY=1']
 +
- # When the caller selects clang-cl (via CC/CXX), tell gyp to drive the build with
- # it.  gyp's ninja generator recognises this exact spelling ("clang-cl" as the CC
- # entry of make_global_settings) and swaps the MSVC cl.exe rule for clang-cl,
+ configurations = {
+   'Release': { 'variables': {} },
+   'Debug': { 'variables': {} },

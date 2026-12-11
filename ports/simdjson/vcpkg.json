@@ -1,6 +1,6 @@
 {
   "name": "simdjson",
-  "version": "5.0.3",
+  "version": "5.3.0",
   "description": "Parsing gigabytes of JSON per second (overlay: pinned to the version Node.js v26 ships, which is ahead of the vcpkg baseline)",
   "homepage": "https://github.com/simdjson/simdjson",
   "license": "Apache-2.0 OR MIT",

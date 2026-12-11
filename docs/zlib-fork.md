@@ -1,7 +1,8 @@
 # The zlib overlay port: the Chromium fork Node.js ships
 
 Node.js does not use madler zlib. `deps/zlib` is the Chromium fork - `ZLIB_VERSION`
-`1.3.2.1-motley` - with CPU-dispatch optimizations for adler32, the inflate chunk copy and
+`1.4` at this pin (the fork dropped its `-motley` suffix in 1.4) - with CPU-dispatch
+optimizations for adler32, the inflate chunk copy and
 deflate's slide hash, plus inflate/deflate corrections Chromium and oss-fuzz produced and
 upstream never merged. This repository's zlib is that fork, built as an overlay port
 (`ports/zlib/`), because Node.js's behaviour is the reference it is held to.
@@ -13,21 +14,28 @@ The decision is issue #4's; this document is the evidence it asked for.
 | | |
 |---|---|
 | Repository | `https://chromium.googlesource.com/chromium/src/third_party/zlib` |
-| Commit | `456ae730017b9b4bd3371927abc82627fd51feef` |
-| Version string in the tree | `1.3.2.1-motley` |
+| Commit | `89fd423b57c750919449ebd31f7595418c72c2d4` |
+| Version string in the tree | `1.4` |
 | Fetch | `vcpkg_from_git`, `REF` = the commit (the repository is ~2.8 MB, so a shallow fetch by SHA is cheaper than an archive download and does not depend on archive bytes staying stable) |
 
-The commit is the one Node.js v26.12.0 ships, established by content rather than by a version
-field: `deps/zlib/README.chromium` records `Version: 1.3.2` with a `Revision:` that belongs to
+The commit is the one Node.js v26.15.0 ships, established by content rather than by a version
+field: `deps/zlib/README.chromium` records `Version: 1.4` with a `Revision:` that belongs to
 madler's repository, not to the fork, so it cannot be used as a pin. Comparing the checked out
-fork against node's `deps/zlib` file by file:
+fork against node's `deps/zlib` file by file at 1.4:
 
 | | |
 |---|---|
-| files identical | 140 |
-| files differing | 1 - `zconf.h`, which is generated from `zconf.h.in` by the build |
-| files only in the fork | 54, essentially all of `contrib/`, which node prunes |
+| files identical | 141 |
+| files differing | 1 - `zconf.h`, where node comments out the `#include "chromeconf.h"` line (patch 0004 removes that block outright, which is the same thing more thoroughly) |
+| files only in the fork | 50, essentially all of `contrib/`, `google/`, `patches/` and `test/`, which node prunes |
 | files only in node | 2 - `zlib.gyp` and `win32/zlib.def`, node's own build inputs |
+
+Two Chromium commits match every file node carries - `a54dcbf81841` (2026-11-26,
+"Zero-initialize the inflate window") and `89fd423b57c7` (2026-11-30, which only removed
+minizip files node does not carry); the pin is the newer one. The next change to the directory
+(`fd0dea44c907`, 2026-12-02) does not match (`DIR_METADATA` differs), which bounds the choice
+from above. Node's own update commits name a `1.4-<hash>` suffix that is not reachable in
+`chromium/src`, so the pin is the tree comparison, not the suffix.
 
 ## 2. What the fork actually is, against madler 1.3.2
 
@@ -104,16 +112,18 @@ itself, which is what patch 0004 does. The fork's own escape-hatch define still 
 V8's patch; against the patched header it is a no-op safeguard rather than a requirement.
 
 The port also asserts what it built: after install it reads `ZLIB_VERSION` out of the installed
-`zlib.h` and fails unless the string contains `motley`. A port that quietly built madler's zlib
-while claiming to be the fork is worse than either library, because nothing in the build output
-would say so.
+`zlib.h` and fails unless it equals the manifest's version, and it fails unless the source tree
+carries `chromeconf.h` and `contrib/optimizations/inflate.c` - two files only Chromium's tree
+has, because from 1.4 the version string no longer says "fork" (madler's 1.4 reads the same). A
+port that quietly built madler's zlib while claiming to be the fork is worse than either
+library, because nothing in the build output would say so.
 
 ## 4. Measured
 
 `x64-windows-static`, this machine, vcpkg at the pinned baseline, `--editable` (a real build,
-not a cache restore). Port build: 10 s; `zlibVersion()` in a consumer that links it:
-`1.3.2.1-motley`; a compress/uncompress round trip over 44 bytes returns the input and
-`crc32 = c81637a1`.
+not a cache restore). Port build: 10 s; `zlibVersion()` in a consumer that links it: `1.4` at
+the current pin (`1.3.2.1-motley` at the previous one); a compress/uncompress round trip over
+44 bytes returns the input and `crc32 = c81637a1`.
 
 ### 4.1 Throughput
 
@@ -137,7 +147,7 @@ that says the two agree on results and not only on speed.
 
 The benchmark says the fork is fast; it does not say the fork and node's compression path are
 the same library, and a version string cannot say that either - two zlibs in one process can
-report the same version. `test/zlib/` closes that: 256 KiB of deterministic input goes through
+report the same version. `test/cases/zlib/` closes that: 256 KiB of deterministic input goes through
 zlib's C API (`compress2`, level 6) and through node's `zlib.deflateSync` (level 6), and each
 side inflates what the other produced. The runtime is `test/cases/embed`, the runtime a host
 application links - not the port's own `node.exe`.
@@ -146,8 +156,8 @@ Measured, `x64-windows-static`:
 
 | | |
 |---|---|
-| C API | `1.3.2.1-motley`, 262144 -> 169304 bytes, `crc32 = c8d24a46` |
-| runtime (`process.versions.zlib`) | `1.3.2.1-motley` |
+| C API | `1.4`, 262144 -> 169304 bytes, `crc32 = c8d24a46` |
+| runtime (`process.versions.zlib`) | `1.4` |
 | runtime inflates the C API's output | byte-identical to the input |
 | C API inflates the runtime's output | size matches, byte-identical to the input |
 | crc32, computed by both | `c8d24a46` |
@@ -156,8 +166,8 @@ Measured, `x64-windows-static`:
 The deflate outputs being byte-identical is stronger than the check requires - sharing a library
 is not the same as sharing a code path - so `zlib_paths.js` reports it as a note rather than
 failing on it. What the check asserts is the part that would break if the overlay stopped being
-used: both sides name the fork, each side recovers the other's output, and the checksums agree.
-`test/embedding/coexist` covers the other half of the criterion - node and the other
+used: both sides report the same zlib version, each side recovers the other's output, and the
+checksums agree. `test/cases/coexist` covers the other half of the criterion - node and the other
 externalized libraries (abseil, highway, simdutf, OpenSSL, zlib) linked into one process, each
 called.
 
@@ -168,11 +178,12 @@ them, not only for node. Two consequences, both accepted deliberately:
 
 * Every consumer's ABI hash changes, so they rebuild on the first install after the overlay is
   picked up. That is a one-time cost per machine.
-* Those consumers get the fork - a library with different source, more optimizations and a
-  `motley` version string - without having asked for it.
+* Those consumers get the fork - a library with different source and more optimizations,
+  whose version string is `1.4` (indistinguishable from madler's 1.4 by string alone) -
+  without having asked for it.
 
 The mitigation is that the fork is *tested as a general-purpose zlib*, not only as node's. Two
-consumer-side tests stand in for the graph: `test/embedding/coexist` links node together with
+consumer-side tests stand in for the graph: `test/cases/coexist` links node together with
 the other externalized libraries and calls each in one process, and `test/zlib/` pushes the
 same input through node's compression path and through the C API and checks both directions
 (section 4.2). Neither enumerates the 248 ports; what they establish is that the fork behaves

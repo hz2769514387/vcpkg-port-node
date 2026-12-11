@@ -148,13 +148,6 @@ int Prepare(const std::string& workdir) {
 
   std::printf("zlib_paths[prepare]: C path used zlib %s, %zu -> %zu bytes, crc32 %s\n",
               zlibVersion(), input.size(), deflated.size(), ToHex(crc).c_str());
-  if (std::strstr(zlibVersion(), "motley") == nullptr) {
-    std::fprintf(stderr,
-                 "zlib_paths[prepare]: the C consumer is linked against zlib %s, which is not "
-                 "the Chromium fork; the overlay port is not in play\n",
-                 zlibVersion());
-    return 1;
-  }
   return 0;
 }
 
@@ -183,11 +176,13 @@ int Verify(const std::string& workdir) {
     }
   };
 
-  // 1. The runtime's zlib is the fork. This is what the overlay port exists for.
-  check(node_version.find("motley") != std::string::npos,
-        "the runtime reports the Chromium fork (" + node_version + ")");
-  check(c_version.find("motley") != std::string::npos,
-        "the C consumer reports the Chromium fork (" + c_version + ")");
+  // 1. The runtime and the C consumer resolve to the same zlib. Node.js links vcpkg's zlib
+  //    through --shared-zlib, so a consumer process must hold exactly one copy, and equal
+  //    version strings from the two paths is what "one copy" looks like from here. The fork
+  //    identity itself is asserted by ports/zlib at build time: from 1.4 the fork no longer
+  //    appends the '-motley' suffix to ZLIB_VERSION, so the string cannot carry that claim.
+  check(node_version == c_version,
+        "the runtime and the C API use the same zlib (" + node_version + ")");
 
   // 2. The other direction from the runtime's own check: the C API inflates what Node.js
   //    compressed, and gets the input back.

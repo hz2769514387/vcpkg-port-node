@@ -1,24 +1,24 @@
 {
   "port": {
     "version": "20261118",
-    "released": true,
+    "released": false,
     "tagged_version": "26.13.1",
     "tagged_port_version": 1,
-    "manifest_version": "26.13.1",
-    "manifest_port_version": 1
+    "manifest_version": "26.15.0",
+    "manifest_port_version": 0
   },
   "node": {
-    "version": "26.13.1",
-    "released": "2026-11-10",
+    "version": "26.15.0",
+    "released": "2026-12-07",
     "lts": true,
     "lts_start": "2026-10-28",
     "eol": "2029-04-30",
-    "url": "https://nodejs.org/dist/v26.13.1/node-v26.13.1.tar.xz",
-    "sha512": "149fd201f1b99c67484daacdb2f6b0dbfc742c9f71f120b5b7160b389b04d6e0b1c17b228c5e27dd0194bc42076fb16909756d021ab0eb0054dacba1a589131a",
+    "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0.tar.xz",
+    "sha512": "07c2a1cbcc805622a632725ce2ad949abccdc4553c80352745a5cfd1f71c8a46f50eeefaf9c3bd695c14de42c23876b96525e594ef29c3f0bf6d518f1f148d74",
     "v8": "14.6.202.34",
     "module_version": 147,
     "napi_version": 8,
-    "npm": "11.20.0"
+    "npm": "11.21.3"
   },
   "vcpkg": {
     "release": "2026.10.16",

@@ -49,7 +49,7 @@
          return int(version_number[:-1], 16)
  
      # Check if it's a pre-release (has non-empty PRE_RELEASE string)
-@@ -2195,6 +2219,29 @@
+@@ -2261,6 +2285,29 @@
    version = getnapibuildversion.get_napi_version()
    output['variables']['napi_build_version'] = version
  
@@ -76,14 +76,13 @@
 +                                   'clang_rt.builtins-x86_64')],
 +}
 +
- def configure_library(lib, output, pkgname=None, libraries_key='libraries'):
+ def configure_library(lib, output, pkgname=None, libraries_key='libraries', with_separate_include_var=False):
    shared_lib = 'shared_' + lib
    output['variables']['node_' + shared_lib] = b(getattr(options, shared_lib))
-@@ -2228,6 +2275,14 @@
-       libraries += [f'-l{l}' for l in default_libs.split(',')]
+@@ -2302,6 +2349,14 @@
      elif pkg_libs:
        libraries += pkg_libs.split()
-+
+ 
 +    # Re-add the Windows system import libraries that the vendored dependency's
 +    # own gyp file would have contributed (see the table above).  Ordered after
 +    # the dependency's own libraries so that MSVC's left-to-right resolution
@@ -91,10 +90,11 @@
 +    if flavor == 'win':
 +      for syslib in shared_lib_windows_system_libs.get(lib, []):
 +        libraries += [f'-l{syslib}']
- 
++
  
  def configure_v8(o, configs):
-@@ -2882,6 +2937,27 @@
+   set_configuration_variable(configs, 'v8_enable_v8_checks', release=0, debug=1)
+@@ -2967,6 +3022,27 @@
    'cflags': [],
    'conditions': [],
  }

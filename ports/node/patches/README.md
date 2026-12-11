@@ -5,16 +5,15 @@ comment added to the patched file, next to the code that needs it - that comment
 through a rebase, which is where it is worth having. This file is the index: what each patch changes,
 and what breaks without it, so that a failed hunk can be triaged without opening twenty-five files.
 
-The numbering is load-bearing. Six files are touched by more than one patch, so they must be applied in
+The numbering is load-bearing. Five files are touched by more than one patch, so they must be applied in
 order and a rebase has to resolve them together:
 
 | file | patches |
 |---|---|
 | `tools/js2c.cc` | 0009, 0015, 0017 |
 | `configure.py` | 0008, 0023, 0024 |
-| `tools/test.py` | 0021, 0025 |
 | `common.gypi` | 0018, 0022 |
-| `deps/crates/crates.gyp` | 0014, 0020 |
+| `deps/crates/crates.gyp` | 0014, 0020, 0025 |
 | `tools/v8_gypfiles/v8.gyp` | 0011, 0012 |
 
 ## The route (gyp → ninja on all three platforms)
@@ -60,7 +59,6 @@ order and a rebase has to resolve them together:
 | 0015 | `tools/js2c.cc` | `GetDefinitionImpl` asserts when the output length is 0, which conflates "the input is not valid UTF-8" with "the linked simdutf disagrees with the header it was compiled against". The patch makes the message say which |
 | 0017 | `tools/js2c.cc` | A fallback for input that `validate_utf8_with_errors` accepts while `convert_utf8_to_utf16` returns 0 |
 | 0021 | `tools/test.py` | The official driver prints an exit code only for crashes and timeouts, so a case that dies quietly (empty output) reported nothing at all |
-| 0025 | `tools/test.py` | Case output was decoded strictly; one undecodable byte (a Windows API message in the ANSI code page) killed the whole shard with `UnicodeDecodeError` while nothing had actually failed |
 
 ## Adding one
 

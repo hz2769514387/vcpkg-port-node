@@ -94,7 +94,7 @@ endif()
 # after the bump looked fine.
 vcpkg_download_distfile(NODE_ARCHIVE
     URLS "https://nodejs.org/dist/v${VERSION}/node-v${VERSION}.tar.xz"
-    SHA512 149fd201f1b99c67484daacdb2f6b0dbfc742c9f71f120b5b7160b389b04d6e0b1c17b228c5e27dd0194bc42076fb16909756d021ab0eb0054dacba1a589131a
+    SHA512 07c2a1cbcc805622a632725ce2ad949abccdc4553c80352745a5cfd1f71c8a46f50eeefaf9c3bd695c14de42c23876b96525e594ef29c3f0bf6d518f1f148d74
     FILENAME node-v${VERSION}.tar.xz
 )
 
@@ -167,7 +167,7 @@ include("${NODE_PORT_DIR}/cmake/config.cmake")
 file(INSTALL "${NODE_PORT_DIR}/usage"
     DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}")
 
-# Node.js's own LICENSE is already the aggregate: 2420 lines in 26.13.1, carrying
+# Node.js's own LICENSE is already the aggregate: 2923 lines in 26.15.0, carrying
 # the licence texts of everything in the source tree - V8, ICU, OpenSSL, npm,
 # brotli, libuv, zlib and the rest of deps/ - which is what Node.js ships as the
 # licence of its binaries. The
@@ -181,7 +181,7 @@ vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")
 #
 # vcpkg reports an installed empty directory as a post-build problem, and which directories are
 # empty is a property of the Node.js tree, not of this port: the 26.13.0 install carried
-# include/node/ffi/platforms and two test-suite fixture directories, and 26.13.1 still ships
+# include/node/ffi/platforms and two test-suite fixture directories, and 26.15.0 still ships
 # test/fixtures/wasi/subdir. A hand-written removal of
 # include/node/api and include/node/res lived in cmake/install.cmake one release earlier; it was a
 # list that went stale, which is why nothing is named here and the walk is the only mechanism.

@@ -3,8 +3,10 @@
 // Run by the embedder - a consumer-linked Node.js runtime - against a workdir the C side has
 // already filled with input.bin, c.deflate and c.meta. What this establishes:
 //
-//   * that the runtime's zlib is the Chromium fork (`process.versions.zlib`), which is the
-//     claim the overlay port makes;
+//   * that the runtime and the C API resolve to the same zlib (`process.versions.zlib` against
+//     the version the C side recorded), which is the one-copy claim the overlay port makes -
+//     the fork identity itself is asserted by ports/zlib at build time, because from 1.4 the
+//     fork no longer appends '-motley' to the version string;
 //   * that the runtime inflates what the C API compressed, and writes its own compression of
 //     the same input back for the C side to inflate;
 //   * that both paths compute the same crc32 over the same input.
@@ -25,6 +27,8 @@ const file = (name) => path.join(workdir, name);
 
 const input = fs.readFileSync(file('input.bin'));
 const cDeflated = fs.readFileSync(file('c.deflate'));
+const cMeta = fs.readFileSync(file('c.meta'), 'utf8');
+const cVersion = /^version=(.*)$/m.exec(cMeta)?.[1];
 
 const failures = [];
 const check = (condition, description) => {
@@ -35,7 +39,10 @@ const check = (condition, description) => {
 };
 
 console.log(`runtime zlib: ${process.versions.zlib}`);
-check(/motley/.test(process.versions.zlib), 'the runtime reports the Chromium fork');
+check(
+  cVersion !== undefined && process.versions.zlib === cVersion,
+  `the runtime and the C API use the same zlib (${process.versions.zlib})`,
+);
 
 // The runtime inflates what the C API compressed.
 const inflatedFromC = zlib.inflateSync(cDeflated);
