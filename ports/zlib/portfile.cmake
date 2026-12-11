@@ -12,16 +12,23 @@
 # conventions vcpkg expects - static/dynamic layout, debug suffixes, pkg-config, the exported
 # CMake config - stay exactly what consumers already get.
 #
-# Source: chromium/src/third_party/zlib at the commit Node.js v26.15.0 vendors. The tree calls
-# itself 1.4; from 1.4 on it no longer appends the '-motley' suffix, so the version string alone
-# no longer says "this is the fork". The commit is the pin, and the assertion further down
-# checks both that the built tree reports the manifest's version and that two files only
-# Chromium's tree carries are present. Chromium drives this tree from GN, so the CMakeLists in
-# it is a second-class path; that is why the patch set below is needed at all.
+# Source: the commit Node.js v26.15.0 vendors, `1.4-02826db` in its own update message. The
+# tree calls itself 1.4; from 1.4 on it no longer appends the '-motley' suffix, so the version
+# string alone no longer says "this is the fork". The assertion further down checks both that
+# the built tree reports the manifest's version and that two files only Chromium's tree carries
+# are present. Chromium drives this tree from GN, so the CMakeLists in it is a second-class
+# path; that is why the patch set below is needed at all.
+#
+# The URL is Gitiles' view of the directory as a repository: its commits hold only
+# third_party/zlib and their SHAs are not the ones chromium/src uses (the previous pin,
+# 456ae730, was such a commit too). Fetching a chromium/src SHA from it fails with "want ...
+# not valid" (measured 2026-12-11), so the pin has to be a commit from this view - 02826db is
+# the one Node's own update names, and its tree matches node's deps/zlib on every file except
+# node's zconf.h edit, which patch 0004 covers.
 vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
     URL https://chromium.googlesource.com/chromium/src/third_party/zlib
-    REF 89fd423b57c750919449ebd31f7595418c72c2d4
+    REF 02826dbec8efeccfcd8960142c75fd704f0ddd03
     PATCHES
         0001-no-version-script-on-ohos.patch
         0002-do-not-build-the-benchmark-unless-testing.patch

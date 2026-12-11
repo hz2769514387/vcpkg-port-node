@@ -14,7 +14,7 @@ The decision is issue #4's; this document is the evidence it asked for.
 | | |
 |---|---|
 | Repository | `https://chromium.googlesource.com/chromium/src/third_party/zlib` |
-| Commit | `89fd423b57c750919449ebd31f7595418c72c2d4` |
+| Commit | `02826dbec8efeccfcd8960142c75fd704f0ddd03` (a commit of the directory view; see below) |
 | Version string in the tree | `1.4` |
 | Fetch | `vcpkg_from_git`, `REF` = the commit (the repository is ~2.8 MB, so a shallow fetch by SHA is cheaper than an archive download and does not depend on archive bytes staying stable) |
 
@@ -27,15 +27,17 @@ fork against node's `deps/zlib` file by file at 1.4:
 |---|---|
 | files identical | 141 |
 | files differing | 1 - `zconf.h`, where node comments out the `#include "chromeconf.h"` line (patch 0004 removes that block outright, which is the same thing more thoroughly) |
-| files only in the fork | 50, essentially all of `contrib/`, `google/`, `patches/` and `test/`, which node prunes |
+| files only in the fork | 53, essentially all of `contrib/`, `google/`, `patches/` and `test/`, which node prunes |
 | files only in node | 2 - `zlib.gyp` and `win32/zlib.def`, node's own build inputs |
 
-Two Chromium commits match every file node carries - `a54dcbf81841` (2026-11-26,
-"Zero-initialize the inflate window") and `89fd423b57c7` (2026-11-30, which only removed
-minizip files node does not carry); the pin is the newer one. The next change to the directory
-(`fd0dea44c907`, 2026-12-02) does not match (`DIR_METADATA` differs), which bounds the choice
-from above. Node's own update commits name a `1.4-<hash>` suffix that is not reachable in
-`chromium/src`, so the pin is the tree comparison, not the suffix.
+The URL is Gitiles' view of the directory *as a repository*: each of its commits holds only
+`third_party/zlib`, and their SHAs are not the ones `chromium/src` uses - the previous pin,
+`456ae730`, was one of those commits too. Node's update message names `1.4-02826db`, and
+`02826db` is exactly the commit in that view (2026-11-26, "[zlib] Zero-initialize the inflate
+window"); its tree matches node's `deps/zlib` on all 142 files both carry, with node's
+`zconf.h` edit the only difference. Fetching a `chromium/src` SHA from that URL does not work:
+the server answers `want ... not valid` (measured 2026-12-11) because the view only advertises
+its own refs. So the pin is a commit of the view, verified by the tree comparison above.
 
 ## 2. What the fork actually is, against madler 1.3.2
 
