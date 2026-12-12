@@ -30,8 +30,6 @@ const externalized = [
   'libuv',
   'lief',
   'nghttp2',
-  'nghttp3',
-  'ngtcp2',
   'openssl',
   'simdjson',
   'simdutf',
@@ -69,6 +67,16 @@ for (const name of externalized) {
     assert.equal(config.variables[`node_shared_${name}`], true);
   });
 }
+
+// QUIC is not built, so ngtcp2, nghttp3 and sfparse are not in the graph: configure.py only
+// honours --shared-ngtcp2 / --shared-nghttp3 under --experimental-quic, and neither this port
+// nor the official release build enables it (issue #167). The check is what keeps the removal
+// honest - a build that turns QUIC on without the libraries would fail here rather than ship.
+check('QUIC is not built (node_use_quic)', () => {
+  assert.equal(config.variables.node_use_quic, false);
+  assert.notEqual(config.variables.node_shared_ngtcp2, true);
+  assert.notEqual(config.variables.node_shared_nghttp3, true);
+});
 
 // Split in two on purpose: the first half only reads process.config, the second
 // one initialises ICU and loads locale and timezone data. When a run hangs, the
