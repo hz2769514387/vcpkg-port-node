@@ -26,8 +26,9 @@ The executable under test is the **embedding executable the consumer test projec
 consumer links from `libnode` runs the official suite.
 
 `test/cases/suite/CMakeLists.txt` registers one ctest case per suite, and the *Run the tests*
-step of `build-test.yml` selects them by label: `-R node-suite` for the full run, `-LE
-node-suite` for everything else, per the `suite-configs` each leg passes.
+step of `build-test.yml` filters by label per the `suite-configs` each leg passes: `-LE
+node-suite` for a configuration that does not run the suite, and **no filter at all** for one
+that does - so a suite configuration also runs the smoke cases and the symbol audit.
 
 Why the official driver and not `node --test`: every test directory carries a `*.status` file
 in which upstream records its own SKIP and FLAKY verdicts, and only `tools/test.py` reads

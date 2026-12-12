@@ -3,7 +3,7 @@
 This is the consuming side of the port's GUI story, written as a project you can lift into your own
 repository. `test/cases/gui/` is the executable specification - it asserts every claim - and this
 directory is the same code without the assertions, in the shape a product would actually build.
-`tools/check_gui_example.py` keeps the nine shared files byte-identical between the two, so the
+`tools/check_gui_example.py` keeps the ten shared files byte-identical between the two, so the
 example cannot quietly become a version the tests no longer cover.
 
 ## What is here

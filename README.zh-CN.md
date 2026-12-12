@@ -97,7 +97,7 @@ CMake 消费者无论哪种方式都会继承到。
 
 ## 持续集成
 
-四道关卡，见 `docs/ci.md`。本仓库验证的每个维度都**在每次 push 时**执行，唯一不执行的那个会明说而
+五道关卡，见 `docs/ci.md`。本仓库验证的每个维度都**在每次 push 时**执行，唯一不执行的那个会明说而
 不是含糊带过：
 
 - 一次秒级的 lint；
@@ -109,10 +109,12 @@ CMake 消费者无论哪种方式都会继承到。
   摇摆，而 arm64 从未跑完。三次测量在 `docs/ci.md` 里；
 - `matrix.yml` —— 矩阵的其余部分：Windows 上的动态 CRT、每个平台上的**共享 libnode**，以及 Windows
   上的 **clang-cl 依赖图**。十二个 cell；其中八个阻塞合并，这个划分由
-  [#35](https://github.com/hz2769514387/vcpkg-port-node/issues/35) 决定。
+  [#35](https://github.com/hz2769514387/vcpkg-port-node/issues/35) 决定；
+- `skia.yml` —— GUI host 的 **Skia 绘制后端**在 Windows 与 Linux 上构建并绘制。这是一条不阻塞合并的
+  腿：它失败不代表交付有问题，且单独成工作流，不会改变「矩阵全绿」的含义。
 
 Debug 和更宽的矩阵是独立工作流而不是 `ci.yml` 的额外腿，因为一个 job 要把端口为每个配置安装一遍、
-每个配置再跑一遍套件，就会超出 GitHub 六小时的 job 上限；三个工作流并行跑，各自都在上限之内。
+每个配置再跑一遍套件，就会超出 GitHub 六小时的 job 上限；四个工作流并行跑，各自都在上限之内。
 
 此外还有两个每日巡检，把钉死的 Node.js 与 vcpkg 版本与上游对比，任一动就开 issue —— 因为别的东西不会
 做这件事：Renovate 和 Dependabot 都没有 vcpkg manager。每次运行所有腿的日志都汇总成一个归档，运行
@@ -129,6 +131,7 @@ Debug 和更宽的矩阵是独立工作流而不是 `ci.yml` 的额外腿，因�
 | `.github/workflows/` | 持续集成，见 `docs/ci.md`                                                               |
 | `docs/`              | 设计说明、依赖处置、构建与 CI 参考                                                       |
 | `docs/decisions/`    | 架构决策记录（ADR）                                                                     |
+| `examples/`          | `docs/consumer-recipes.md` 指向的可直接复制的消费方工程（`examples/gui`）              |
 
 ## 文档
 

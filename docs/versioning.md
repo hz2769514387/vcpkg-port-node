@@ -93,6 +93,14 @@ Rules:
   prepared and at no other time; `manifest_*` follow `ports/node` wherever it goes. Everything
   else is *derived*: a Node.js bump changes `node.*` and the portfile together; a vcpkg bump
   changes `vcpkg.*` and the workflows' default together.
+- **A comment-only edit may re-point a tree, and has to say so.** `(version, port-version)` is
+  meant to identify one immutable port tree, but an edit to `ports/node` that changes only
+  comments changes the tree's hash without changing what is built. The tagged release
+  `20261118` shipped `26.13.1#1` as `5ac4f5c…`, and `main` re-pointed that same pair twice
+  (`d280e0b`, `8a06d7b`) before moving on to `26.15.0`; `tools/version_tree.py` keeps
+  `versions/n-/node.json` honest about it. A consumer who needs the exact released tree pins the
+  tag; a consumer on `main` gets the current manifest. A packaging change is a different thing
+  and still bumps `port-version` (issue #165).
 - **It is checked, not trusted.** `tools/check_repo.py` compares it against the portfile
   (Node.js version and SHA512), `ports/node/vcpkg.json` (`version`, `port-version`) and the
   `vcpkg-commit` default in `.github/workflows/build-test.yml`; it also fails when `released`
