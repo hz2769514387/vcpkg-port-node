@@ -3,7 +3,7 @@
 ## Scope
 
 This repository packages Node.js for vcpkg: the portfile, the patch set, the overlay ports it
-ships (zlib, abseil, and the rest — see [docs/overlay-replacements.md](docs/overlay-replacements.md)),
+ships (zlib, icu, mbedtls, and the rest — see [docs/overlay-replacements.md](docs/overlay-replacements.md)),
 and the CI that verifies them.
 
 Two kinds of report are in scope here:

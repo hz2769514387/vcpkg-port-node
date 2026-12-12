@@ -100,7 +100,7 @@ is not a limit: it lives in the [issues](https://github.com/hz2769514387/vcpkg-p
 
 ## Continuous integration
 
-Four gates, described in `docs/ci.md`. Every dimension this repository verifies is exercised **on
+Five gates, described in `docs/ci.md`. Every dimension this repository verifies is exercised **on
 every push**, and the one it does not is named rather than implied:
 
 - a seconds-long lint pass;
@@ -115,11 +115,14 @@ every push**, and the one it does not is named rather than implied:
 - `matrix.yml` — the rest of the matrix: the dynamic CRT on Windows, a **shared libnode** on
   every platform, and the **clang-cl dependency graph** on Windows. Twelve cells; eight block a
   merge; the split was decided in
-  [#35](https://github.com/hz2769514387/vcpkg-port-node/issues/35).
+  [#35](https://github.com/hz2769514387/vcpkg-port-node/issues/35);
+- `skia.yml` — the GUI host's **Skia painter** builds and paints on Windows and Linux. It is a
+  non-blocking leg: a failure says nothing about the port's delivery, and it is a separate
+  workflow so it cannot change what "the matrix is green" means.
 
 Debug and the wider matrix are separate workflows rather than extra legs of `ci.yml` because a
 job that installed the port for every configuration and ran the suite for each would exceed
-GitHub's six-hour job limit, while three workflows run in parallel and each stays inside it.
+GitHub's six-hour job limit, while four workflows run in parallel and each stays inside it.
 
 Plus two daily watchers that compare the pinned Node.js and vcpkg releases against upstream and
 open an issue when either moves, because nothing else will: Renovate and Dependabot have no
@@ -138,6 +141,7 @@ carries the test counts and the first error.
 | `.github/workflows/` | Continuous integration; see `docs/ci.md`                                               |
 | `docs/`              | Design notes, dependency disposition, build and CI reference                           |
 | `docs/decisions/`    | Architecture decision records                                                          |
+| `examples/`          | The copyable consumer projects `docs/consumer-recipes.md` points at (`examples/gui`)   |
 
 ## Documentation
 

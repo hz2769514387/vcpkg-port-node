@@ -3,7 +3,6 @@
 What runs, where, and what each run actually proves. Every workflow lives in
 `.github/workflows/`; anything about *why* the gates are shaped this way is in the ADRs, not
 here ([0002](decisions/0002-node-version-policy.md), [0003](decisions/0003-vcpkg-baseline-policy.md),
-[0004](decisions/0004-continuous-integration.md),
 [0005](decisions/0005-vcpkg-pin-without-a-manifest-baseline.md),
 [0010](decisions/0010-build-cells-run-when-a-change-can-affect-the-build.md),
 [0015](decisions/0015-four-ci-gates-on-every-push.md)).
@@ -22,7 +21,8 @@ here ([0002](decisions/0002-node-version-policy.md), [0003](decisions/0003-vcpkg
 
 ### When the build cells run
 
-The three build workflows trigger only when a path that can change what is built has changed:
+The four build workflows (`ci.yml`, `debug.yml`, `matrix.yml`, `skia.yml`) trigger only when a
+path that can change what is built has changed:
 `ports/**`, `test/**`, `tools/**`, `.github/**`, `versions.json`, `versions/**`. A change to
 documentation alone - `docs/**`, the repository's own markdown - runs **Lint only**, which is the tier
 that can fail on it. `.github/workflows/lint.yml` is the list of what that tier checks; this
@@ -43,7 +43,7 @@ Every dimension this repository verifies is exercised on push - and the one it d
 named rather than implied (see the Debug subsection below). What is *not* true is that every
 dimension is verified inside one job: `debug.yml` and `matrix.yml` exist because a job that installed the port for
 three configurations and ran the suite three times would exceed GitHub's six-hour job limit,
-while three workflows run in parallel and each stays inside it (ADR 0007).
+while four workflows run in parallel and each stays inside it (ADR 0007).
 
 The limit applies **per job**, and every leg is one job today. A leg that does not fit was
 once two - an install job that built the port and uploaded the tree, then a build job that
@@ -89,9 +89,10 @@ configuration - and it is the one dimension this repository's CI does not verify
 The build-and-test workflows all call `.github/workflows/build-test.yml`, which is the only
 place the build steps exist. They differ in which `preset` and `triplet` they pass, in which
 `consumer-configs` they build the consumer as, in which of those run Node.js's own suite
-(`suite-configs`), and in whether a leg is blocking. Each of them also ends with a job that
-calls `.github/workflows/logs.yml`, which merges every leg's logs into **one** archive per run
-(section 6) - reading a run is one download, not one per platform.
+(`suite-configs`), and in whether a leg is blocking. `ci.yml`, `debug.yml` and `matrix.yml` also
+end with a job that calls `.github/workflows/logs.yml`, which merges every leg's logs into
+**one** archive per run (section 6) - reading a run is one download, not one per platform.
+`skia.yml` has no such job yet, so its per-leg archives stay unmerged (issue #175).
 
 The weekly suite-only workflow that preceded this is gone: it ran Node.js's suite on the same
 six cells that `ci.yml` now builds on every push, with the suite included. Keeping both would

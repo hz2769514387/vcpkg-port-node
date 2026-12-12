@@ -1,6 +1,7 @@
 # 8. ICU comes from vcpkg, and is therefore the one dependency not built by clang-cl
 
 - Status: Accepted
+- Superseded in part by: [0011](0011-icu-is-built-with-clang-cl.md)
 - Date: 2026-10-19
 - Supersedes: —
 
