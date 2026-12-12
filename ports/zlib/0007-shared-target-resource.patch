@@ -1,0 +1,17 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 8e2ecaa..6e0c11b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -417,7 +417,11 @@ if(ZLIB_BUILD_SHARED)
+     add_library(
+         zlib SHARED ${ZLIB_SRCS} ${ZLIB_PUBLIC_HDRS}
+                     ${ZLIB_PRIVATE_HDRS}
+-                    $<$<OR:$<BOOL:${WIN32}>,$<BOOL:${CYGWIN}>>:win32/zlib-cmake.rc>
++                    # Added by this port's patch set: 1.4 points the shared target at
++                    # win32/zlib-cmake.rc, a file no commit of this tree carries - Chromium
++                    # builds with GN, so its CMake path regressed. The tree has win32/zlib1.rc,
++                    # which is what the 1.3.2.1 CMakeLists used.
++                    $<$<OR:$<BOOL:${WIN32}>,$<BOOL:${CYGWIN}>>:win32/zlib1.rc>
+                     $<$<BOOL:${MSVC}>:${zlib_BINARY_DIR}/zlib.def>)
+     add_library(ZLIB::ZLIB ALIAS zlib)
+ 

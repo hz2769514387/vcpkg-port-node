@@ -113,11 +113,19 @@ pair that only works when every consumer remembers to define
 itself, which is what patch 0004 does. The fork's own escape-hatch define still exists in
 V8's patch; against the patched header it is a no-op safeguard rather than a requirement.
 
-Two more port-side deltas exist because 1.4 moved: the MSVC static archive is named
-`zs.lib` again (patch 0006 drops the `lib` prefix 1.4 added, because the name is what the node
-port's `--shared-zlib-libname zs` and the pkg-config rewrite expect), and the exported config
-accepts one linkage (1.4 requires both `ZLIB::ZLIB` and `ZLIB::ZLIBSTATIC` when no COMPONENTS
-are given, which a single-linkage triplet cannot satisfy).
+Four more port-side deltas exist because 1.4 moved, all of them Chromium's CMake path drifting
+from the tree it ships (Chromium builds with GN, so nothing on their side notices):
+
+- the MSVC static archive is named `zs.lib` again and the MSVC shared library `z.dll`/`z.lib`
+  (patches 0006 and 0008 drop the `lib` prefix 1.4 added), because those names are what the
+  node port's `--shared-zlib-libname zs`/`z` and the pkg-config rewrite expect;
+- the shared target's resource is `win32/zlib1.rc` (patch 0007): 1.4 points it at
+  `win32/zlib-cmake.rc`, a file no commit of the tree carries;
+- `win32/zlib.def` is restored from node's tree, because 1.4's CMake reads it unconditionally
+  while Chromium removed it;
+- the exported config accepts one linkage: 1.4 requires both `ZLIB::ZLIB` and
+  `ZLIB::ZLIBSTATIC` when no COMPONENTS are given, which a single-linkage triplet cannot
+  satisfy.
 
 The port also asserts what it built: after install it reads `ZLIB_VERSION` out of the installed
 `zlib.h` and fails unless it equals the manifest's version, and it fails unless the source tree

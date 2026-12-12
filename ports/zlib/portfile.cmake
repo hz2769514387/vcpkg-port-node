@@ -36,6 +36,8 @@ vcpkg_from_git(
         0004-plain-system-zlib-names.patch
         0005-arm64-windows-msvc.patch
         0006-msvc-static-archive-name.patch
+        0007-shared-target-resource.patch
+        0008-msvc-shared-output-name.patch
 )
 
 # 1.4's CMake path reads win32/zlib.def unconditionally (CMakeLists.txt:198), but Chromium

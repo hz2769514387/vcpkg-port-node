@@ -1,0 +1,18 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6e0c11b..e10c02e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -456,7 +456,12 @@ if(ZLIB_BUILD_SHARED)
+             PUBLIC_HEADER "${ZLIB_PUBLIC_HDRS}")
+ 
+     if(MSVC)
+-        set_target_properties(zlib PROPERTIES OUTPUT_NAME libz)
++        # Added by this port's patch set: 1.4 names the MSVC shared library libz, which turns
++        # z.dll/z.lib into libz.dll/libz.lib. The node port hands configure.py
++        # --shared-zlib-libname z for a shared libnode and its precheck looks for z.lib, so the
++        # historical name is kept here - the same reason patch 0006 keeps zs.lib for the static
++        # archive.
++        set_target_properties(zlib PROPERTIES OUTPUT_NAME z)
+     else(MSVC)
+         set_target_properties(zlib PROPERTIES OUTPUT_NAME z)
+     endif(MSVC)
