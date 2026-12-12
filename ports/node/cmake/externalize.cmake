@@ -154,12 +154,17 @@ function(_node_shared_args _out _libdir _is_debug)
         "cares|cares"
         "brotli|brotlidec,brotlienc,brotlicommon"
         "nghttp2|nghttp2"
-        "ngtcp2|ngtcp2"
-        # vcpkg's nghttp3 port devendors sfparse (001-devendor-sfparse.patch) and
-        # its own libnghttp3.pc carries "Libs.private: -lsfparse", so the static
-        # library leaves sfparse_* undefined: the link line needs it as well.
-        # Order matters - nghttp3 references sfparse, not the other way round.
-        "nghttp3|nghttp3,sfparse"
+        # ngtcp2, nghttp3 and sfparse are deliberately absent. configure.py
+        # ignores --shared-ngtcp2 / --shared-nghttp3 unless --experimental-quic is
+        # passed ("--shared-<lib> requires --experimental-quic"), node.gyp ships
+        # node_use_quic=false, and the official release build does not enable QUIC
+        # either - process.config.variables.node_use_quic is false in the official
+        # v26.15.0 binary. Measured on the installed archives of
+        # node:x64-windows-static-clang: none of the eighteen archives references
+        # or defines an ngtcp2_*, nghttp3_* or sfparse_* symbol, so the three
+        # packages were installed, resolved and linked for code that is never
+        # compiled. The three dependencies and this line come back together when
+        # the port passes --experimental-quic (issue #167).
         "http-parser|llhttp"
         "zstd|zstd"
         "simdjson|simdjson"

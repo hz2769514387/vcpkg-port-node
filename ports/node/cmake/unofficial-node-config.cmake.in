@@ -84,7 +84,6 @@ find_dependency(unofficial-brotli CONFIG)
 find_dependency(ada CONFIG)
 find_dependency(simdjson CONFIG)
 find_dependency(simdutf CONFIG)
-find_dependency(ngtcp2 CONFIG)
 find_dependency(zstd CONFIG)
 find_dependency(ICU COMPONENTS uc i18n data)
 find_dependency(unofficial-sqlite3 CONFIG)
@@ -329,7 +328,7 @@ else()
       OpenSSL::SSL OpenSSL::Crypto libuv::uv_a c-ares::cares
       unofficial::brotli::brotlidec unofficial::brotli::brotlienc
       unofficial::brotli::brotlicommon unofficial::node::zlib ada::ada simdjson::simdjson
-      simdutf::simdutf ngtcp2::ngtcp2_static zstd::libzstd_static
+      simdutf::simdutf zstd::libzstd_static
       ICU::uc ICU::i18n ICU::data unofficial::sqlite3::sqlite3
       hdr_histogram::hdr_histogram_static unofficial::node::nghttp2 llhttp::llhttp_static
       hwy::hwy ${_node_absl_links}

@@ -1,8 +1,8 @@
 diff --git a/deps/crates/crates.gyp b/deps/crates/crates.gyp
 --- a/deps/crates/crates.gyp
 +++ b/deps/crates/crates.gyp
-@@ -33,6 +33,22 @@
-         'cargo_build_flags': [],
+@@ -38,6 +38,22 @@
+         'cargo_profile': 'debug',
        },
        'conditions': [
 +        ['OS!="win" and cargo_rust_target!=""', {

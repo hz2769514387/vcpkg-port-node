@@ -25,7 +25,6 @@
     "libuv",
     "llhttp",
     "nghttp2",
-    "ngtcp2",
     "openssl",
     "simdjson",
     "simdutf",
