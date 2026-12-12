@@ -64,6 +64,8 @@ jobs:
 
       - name: Download the official binary and the suite
         shell: bash
+        env:
+          ARCH: ${{ inputs.arch }}
         run: |
           set -euo pipefail
           version="${{ steps.pins.outputs.version }}"
@@ -75,24 +77,31 @@ jobs:
           # measure rather than assume (issue: test-process-execve-throws died there with
           # SIGBUS once, and the question is whether that is this repository or Rosetta).
           case "${{ runner.os }}" in
-            macOS)   pkg="node-v$version-darwin-${{ inputs.arch }}.tar.gz" ;;
-            Windows) pkg="node-v$version-win-${{ inputs.arch }}.zip" ;;
+            macOS)   pkg="node-v$version-darwin-$ARCH.tar.gz" ;;
+            Windows) pkg="node-v$version-win-$ARCH.zip" ;;
             *) echo "official baseline: unsupported runner OS ${{ runner.os }}"; exit 1 ;;
           esac
-          curl -fsSL -o "$root/node.pkg" \
+          curl -fsSL -o "$root/$pkg" \
             "https://nodejs.org/dist/v$version/$pkg"
-          curl -fsSL -o "$root/node.tar.xz" \
+          curl -fsSL -o "$root/node-v$version.tar.xz" \
             "https://nodejs.org/dist/v$version/node-v$version.tar.xz"
+          # The binary is executed below, so it is verified against nodejs.org's own sums
+          # before anything runs: this repository hash-pins the source it builds, and a
+          # baseline that trusts an unverified download would not be a baseline (issue #171).
+          curl -fsSL -o "$root/SHASUMS256.txt" \
+            "https://nodejs.org/dist/v$version/SHASUMS256.txt"
+          ( cd "$root" && grep -E " (${pkg}|node-v${version}\.tar\.xz)$" SHASUMS256.txt \
+              | sha256sum -c - )
           # Python extracts the .tar.xz because Git Bash's tar has no xz on every image.
           # The whole tree, not just test/ and tools/: the suite reads files from all over
           # the source root - benchmark/compare.js, doc/api/cli.md, deps/npm/bin,
           # deps/v8 headers - and a partial extraction turns those into failures that
           # have nothing to do with the binary being measured (the first run failed 18
           # cases this way, 13 of them pure artifacts).
-          python - "$root" <<'PY'
+          python - "$root" "$pkg" "node-v$version.tar.xz" <<'PY'
           import os, sys, tarfile, zipfile
-          root = sys.argv[1]
-          pkg = os.path.join(root, "node.pkg")
+          root, pkg_name, source_name = sys.argv[1], sys.argv[2], sys.argv[3]
+          pkg = os.path.join(root, pkg_name)
           # zip on Windows, tar.gz on macOS - the archive follows the host platform.
           if zipfile.is_zipfile(pkg):
               with zipfile.ZipFile(pkg) as z:
@@ -100,7 +109,7 @@ jobs:
           else:
               with tarfile.open(pkg) as t:
                   t.extractall(os.path.join(root, "binary"), filter="data")
-          with tarfile.open(os.path.join(root, "node.tar.xz")) as t:
+          with tarfile.open(os.path.join(root, source_name)) as t:
               t.extractall(os.path.join(root, "suite"), filter="data")
           print("binary and suite extracted")
           PY
@@ -108,13 +117,16 @@ jobs:
 
       - name: Run the suite with the official binary
         shell: bash
+        env:
+          ARCH: ${{ inputs.arch }}
+          SUITES: ${{ inputs.suites }}
         run: |
           set -uo pipefail
           root="$RUNNER_TEMP/baseline"
           version="${{ steps.pins.outputs.version }}"
           case "${{ runner.os }}" in
-            macOS)   shell_bin="$root/binary/node-v$version-darwin-${{ inputs.arch }}/bin/node" ;;
-            Windows) shell_bin="$root/binary/node-v$version-win-${{ inputs.arch }}/node.exe" ;;
+            macOS)   shell_bin="$root/binary/node-v$version-darwin-$ARCH/bin/node" ;;
+            Windows) shell_bin="$root/binary/node-v$version-win-$ARCH/node.exe" ;;
           esac
           # The working directory has to be the suite root, not this checkout: the driver
           # hands the shell `--test-reporter=./test/common/test-error-reporter.js`, a
@@ -127,8 +139,12 @@ jobs:
           # GitHub runs every bash step with -e already on the command line, so without
           # this the first failing test aborts the step and the log stops mid-suite.
           set +e
+          # The suites come from a workflow_dispatch input, so they are read as data and
+          # split into arguments - never expanded by the shell, which would run a value
+          # carrying `;` or $(...) as a command (issue #171).
+          read -r -a suite_args <<< "$SUITES"
           python tools/test.py --shell="$shell_bin" --test-root=test \
-            --flaky-tests=dontcare ${{ inputs.suites }} 2>&1 \
+            --flaky-tests=dontcare ${suite_args[@]+"${suite_args[@]}"} 2>&1 \
             | tee "$root/run.log"
           echo "driver exit code: ${PIPESTATUS[0]}"
 

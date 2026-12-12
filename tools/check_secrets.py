@@ -124,9 +124,9 @@ def _iter_history_blobs():
         ["git", "rev-list", "--objects", "--all"],
         capture_output=True, text=True, encoding="utf-8", errors="replace")
     if listing.returncode != 0:
-        print(f"check-secrets: git rev-list failed: {listing.stderr.strip()}",
-              file=sys.stderr)
-        return
+        # A scan that cannot see the history is not a clean history: the caller would read
+        # "no findings" as "nothing to find".
+        sys.exit(f"check-secrets: git rev-list failed: {listing.stderr.strip()}")
     paths = {}
     oids = []
     for line in listing.stdout.splitlines():
@@ -146,16 +146,16 @@ def _iter_history_blobs():
         input=("\n".join(oids) + "\n").encode(),
         capture_output=True)
     if batch.returncode != 0:
-        print(f"check-secrets: git cat-file failed: {batch.stderr.decode(errors='replace').strip()}",
-              file=sys.stderr)
-        return
+        sys.exit("check-secrets: git cat-file failed: "
+                 f"{batch.stderr.decode(errors='replace').strip()}")
     out = batch.stdout
     view = memoryview(out)
     pos = 0
     for _ in oids:
         newline = out.find(b"\n", pos)
         if newline < 0:
-            break  # malformed stream; scanning a partial history is fine
+            sys.exit("check-secrets: the object stream from git cat-file ended early; "
+                     "a partial history is not a clean history")
         header = out[pos:newline].decode("utf-8", "replace").split()
         pos = newline + 1
         if len(header) < 3:

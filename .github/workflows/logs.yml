@@ -42,6 +42,8 @@ jobs:
 
       - name: Merge them into one archive
         shell: bash
+        env:
+          LABEL: ${{ inputs.label }}
         run: |
           set -euo pipefail
           # Create the directory first: when every leg failed at zero seconds (a workflow file
@@ -49,15 +51,17 @@ jobs:
           # tar would then fail - turning "there were no logs" into a second, misleading red.
           mkdir -p all-logs
           ls -R all-logs | head -n 60 || true
-          tar -czf "${{ inputs.label }}-logs.tar.gz" -C all-logs .
-          ls -lh "${{ inputs.label }}-logs.tar.gz"
+          # The label is a caller input: it is passed through the environment so the shell
+          # never expands a value carrying `;` or $(...) (issue #171).
+          tar -czf "$LABEL-logs.tar.gz" -C all-logs .
+          ls -lh "$LABEL-logs.tar.gz"
           {
             echo "## Log archive"
             echo ""
-            echo "One download for the whole run: \`${{ inputs.label }}-logs.tar.gz\`."
+            echo "One download for the whole run: \`$LABEL-logs.tar.gz\`."
             echo ""
             echo '```'
-            tar -tzf "${{ inputs.label }}-logs.tar.gz" | head -n 60 || true
+            tar -tzf "$LABEL-logs.tar.gz" | head -n 60 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
