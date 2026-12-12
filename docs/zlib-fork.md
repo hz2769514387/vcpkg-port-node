@@ -113,6 +113,12 @@ pair that only works when every consumer remembers to define
 itself, which is what patch 0004 does. The fork's own escape-hatch define still exists in
 V8's patch; against the patched header it is a no-op safeguard rather than a requirement.
 
+Two more port-side deltas exist because 1.4 moved: the MSVC static archive is named
+`zs.lib` again (patch 0006 drops the `lib` prefix 1.4 added, because the name is what the node
+port's `--shared-zlib-libname zs` and the pkg-config rewrite expect), and the exported config
+accepts one linkage (1.4 requires both `ZLIB::ZLIB` and `ZLIB::ZLIBSTATIC` when no COMPONENTS
+are given, which a single-linkage triplet cannot satisfy).
+
 The port also asserts what it built: after install it reads `ZLIB_VERSION` out of the installed
 `zlib.h` and fails unless it equals the manifest's version, and it fails unless the source tree
 carries `chromeconf.h` and `contrib/optimizations/inflate.c` - two files only Chromium's tree
