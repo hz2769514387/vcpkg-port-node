@@ -463,7 +463,8 @@ per-case timing cannot be compared with a failing round's - the measurement #113
 `node-release-watch.yml` runs `tools/node_release_watch.py` once a day. The tool makes a
 single request to `https://nodejs.org/dist/index.json`, compares the newest release of the
 pinned line with `ports/node/vcpkg.json`, and makes sure exactly one open issue describes what
-is available. Without a token it prints its finding and writes nothing, so it is safe to run
+is available - one stable title per kind, so a moving upstream rewrites that issue instead of
+minting a new one, and it is closed when the pin catches up (issue #170). Without a token it prints its finding and writes nothing, so it is safe to run
 locally. A new *major* line is reported as a separate issue, because crossing one is a project
 rather than a version bump.
 
