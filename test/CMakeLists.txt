@@ -199,6 +199,31 @@ add_subdirectory(cases/tools)
 add_subdirectory(cases/workers)
 add_subdirectory(cases/zlib)
 
+# A case that registers nothing is indistinguishable from a case that passed: several of them
+# return() quietly when a tool or a tree is missing, and a leg that loses Python or dumpbin
+# comes back green with fewer tests (issue #172). These names exist on every configuration;
+# the conditional ones are checked where their condition holds.
+get_property(_node_test_registered DIRECTORY PROPERTY TESTS)
+set(_node_test_required
+  abi.napi_version
+  coexist.same_process
+  embed.exit.ok
+  externalization.embedder
+  thread-loop.ticks
+  zlib.cross_paths.prepare)
+if(node_LIBRARY_LINKAGE STREQUAL "static")
+  list(APPEND _node_test_required symbols-no-duplicate-strong)
+endif()
+foreach(_required IN LISTS _node_test_required)
+  if(NOT _required IN_LIST _node_test_registered)
+    message(FATAL_ERROR
+      "test project: the case '${_required}' registered no test. A case that registers nothing "
+      "is indistinguishable from one that passed - find the early return() that dropped it.")
+  endif()
+endforeach()
+unset(_required)
+unset(_node_test_required)
+
 message(STATUS "node consumer test project")
 message(STATUS "  node version      : ${unofficial-node_VERSION} (from share/unofficial-node)")
 message(STATUS "  CMake config dir  : ${unofficial-node_DIR}")

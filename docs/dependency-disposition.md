@@ -109,7 +109,7 @@ are the 26.12.1 ones and say so.
 | icu | 78.3 (icu-small) | 78.3 | `--with-intl=system-icu` | equal → use vcpkg (decision: full ICU) |
 | llhttp | 9.5.0 | 9.3.1 | `--shared-http-parser` | vcpkg behind → `ports/llhttp` pins 9.5.0, the public tag `release/v9.5.0`. Its source is byte-identical to the copy in the Node.js v26 tree - measured file by file, the only differences are Node.js's own `BUILD.gn`/`unofficial.gni` - so no Node.js patch is carried (issue #114) |
 | simdjson | 5.3.0 | 5.0.2 | `--shared-simdjson` | vcpkg behind → overlay pin 5.3.0 |
-| ada-url | 4.0.0 (amalgamation: `ADA_VERSION`) | 4.0.0 | `--shared-ada` | equal → `ports/ada-url` pins the same 4.0.0 the registry now ships |
+| ada-url | 4.0.0 (amalgamation: `ADA_VERSION`) | 4.0.0 | `--shared-ada` | equal → use the registry port; the overlay that pinned the same version was withdrawn in issue #166 |
 | hdr-histogram | 0.12.0 | 0.11.10 | `--shared-hdr-histogram` | vcpkg behind → `ports/hdr-histogram` pins 0.12.0 (overlay) |
 | LIEF | 1.0.0 | 0.17.6 | `--shared-lief` | vcpkg behind a major → overlay pin 1.0.0 |
 | libffi | 3.8.2 | 3.8.0 | `--shared-ffi` | vcpkg behind → overlay at 3.8.2 |
@@ -304,7 +304,7 @@ of an install tree deserves the explanation instead of a suspicion that the tree
 |---|---|
 | Use the vcpkg port as-is | abseil, highway (V8's forks are the registry's versions); nothing else - zstd became an overlay when 26.15.0 raised it to 1.6.0, and ngtcp2/nghttp3 are no longer in the graph |
 | Overlay: same upstream source, different build | icu (78.3, compiled by clang-cl - ADR 0011), openssl (3.6.5, C code compiled by clang-cl - ADR 0009), simdutf (8.2.0, forced C++20 - issue #2) |
-| Overlay: pin the version Node.js ships, add its patches | libuv, brotli, c-ares, nghttp2, llhttp, simdjson, ada-url, hdr-histogram, libffi, LIEF, sqlite3, zstd |
+| Overlay: pin the version Node.js ships, add its patches | libuv, brotli, c-ares, nghttp2, llhttp, simdjson, hdr-histogram, libffi, LIEF, sqlite3, zstd |
 | Overlay: replace the upstream source entirely | zlib → Chromium fork (issue #4) |
 | Externalize from V8's tree (the must-unify four) | abseil, highway — registry ports (issue #1); simdutf — `ports/simdutf` (issue #2); zlib — `ports/zlib` (issue #4) |
 | LIEF's own third-party set — all externalized, none embedded (§3.1) | registry: nlohmann-json, spdlog, tl-expected; overlays: utfcpp, frozen, mbedtls, tcb-span |

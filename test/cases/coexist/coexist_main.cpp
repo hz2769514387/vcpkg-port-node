@@ -13,10 +13,13 @@
 #include <node.h>
 
 #include <cstdio>
+#include <string>
+#include <vector>
 
 #include <absl/strings/str_cat.h>
 #include <hwy/highway.h>
 #include <openssl/evp.h>
+#include <openssl/opensslv.h>
 #include <simdutf.h>
 #include <zlib.h>
 
@@ -48,6 +51,17 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
-  // And the runtime, in the same process, on the same link line.
-  return node::Start(argc, argv);
+  // And the runtime, in the same process, on the same link line. The C side's own versions go
+  // to the script as arguments, so it can assert that the runtime reports the very libraries
+  // this process linked - which is what "one copy in one process" looks like from the inside
+  // (issue #172). Before this the case only ran a script that exited 0.
+  std::vector<std::string> args(argv, argv + argc);
+  args.push_back(std::string("--c-zlib=") + zlib_runtime_version);
+  args.push_back(std::string("--c-openssl=") + OPENSSL_VERSION_STR);
+  std::vector<char*> argv_copy;
+  argv_copy.reserve(args.size());
+  for (std::string& arg : args) {
+    argv_copy.push_back(arg.data());
+  }
+  return node::Start(static_cast<int>(argv_copy.size()), argv_copy.data());
 }

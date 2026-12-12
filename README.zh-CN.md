@@ -95,6 +95,8 @@ CMake 消费者无论哪种方式都会继承到。
 | Windows 上共享 libnode 时无法使用 embedder snapshot API | `EmbedderSnapshotData` 没有 `NODE_EXTERN`，`node.exe` 不导出它；而 `libnode.dll` 的导出表由 `tools/gen_node_def.cc` 从该表生成，因此其中没有 `FromBlob` / `ToBlob` | Windows 上改用静态 libnode，或在 Linux/macOS 上用共享安装；机制见 [consumer-recipes.md](docs/consumer-recipes.md) §8 |
 | 只支持 CMake 集成 | 交付物是 gyp 构建出的一组静态归档，不是单一可描述的库 | 非 CMake 消费者按导出配置描述的链接行手工链接 |
 
+| `-msvc` 消费方 preset 未被 CI 覆盖 | CI 在 Windows 上用 clang-cl 构建端口与消费方（这是 Node.js 的要求），而 `test/cases/crt` 在 cl.exe 下无法注册，因为旁边没有 `llvm-readobj` | 若消费方必须用 cl.exe 编译，可本地运行 `cmake --preset x64-windows-static-msvc`；这些 cell 上的 CRT 断言未经验证（issue #174） |
+
 ## 持续集成
 
 五道关卡，见 `docs/ci.md`。本仓库验证的每个维度都**在每次 push 时**执行，唯一不执行的那个会明说而

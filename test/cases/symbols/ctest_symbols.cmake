@@ -98,10 +98,18 @@ if(node_LIBRARY_LINKAGE STREQUAL "dynamic")
   return()
 endif()
 
+# The Debug archives live beside the Release ones on a dual triplet, and they are the
+# configuration whose archives differ most - they were never scanned (issue #173).
+set(_node_port_libdir_args
+  --node-lib-dir "${_node_port_libdir}"
+  --node-lib-dir "${_node_port_libdir}/manual-link")
+if(IS_DIRECTORY "${_node_port_prefix}/debug/lib")
+  list(APPEND _node_port_libdir_args --node-lib-dir "${_node_port_prefix}/debug/lib")
+endif()
+
 add_test(NAME symbols-no-duplicate-strong
          COMMAND node_embedder "${_node_port_symbol_audit}"
-                 --node-lib-dir "${_node_port_libdir}"
-                 --node-lib-dir "${_node_port_libdir}/manual-link"
+                 ${_node_port_libdir_args}
                  --node-libs "${_node_port_libs_csv}"
                  --dep-root "${_node_port_packages}"
                  --triplet "${VCPKG_TARGET_TRIPLET}"

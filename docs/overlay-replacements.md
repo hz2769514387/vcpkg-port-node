@@ -30,7 +30,6 @@ matters.
 | `llhttp` | 9.3.1 | **9.5.0** | minor version, generated parser included; a consumer that links llhttp sees the newer parser |
 | `zstd` | 1.5.7 | **1.6.0** | minor version; compression behaviour and `process.versions.zstd`-driven paths are the Node.js tree's, and every registry port that names zstd gets this one |
 | `hdr-histogram` | 0.11.10 | 0.12.0 | minor version; the sources Node.js compiles differ from the registry's |
-| `ada-url` | 4.0.0 | 4.0.0 | **major** version: Node.js ships 4.0.0 (its amalgamation reports `ADA_VERSION`), so a consumer that also links ada gets the 4.x API |
 | `libffi` | 3.8.0 | **3.8.2** | patch version; ABI compatible |
 | `mbedtls` | 3.6.5 | **4.0.0 development snapshot** | **breaking**: 4.0 splits the library (`libmbedcrypto` becomes `tfpsacrypto`) and changes APIs. LIEF 1.0.0's external branch requires 4.0 (`find_package(MbedTLS 4.0.0)`), so the graph cannot stay on 3.x while this port is consumed. A project that also uses mbedtls 3.x directly will not build against it |
 | `frozen` | 1.2.0 | 1.2.0, commit `61dce5a` (post-1.2.0, 2025-07-29) | headers differ in six files; header-only, so a consumer only sees the difference if it relies on behaviour that changed |

@@ -61,7 +61,10 @@ endif()
 if(VCPKG_TARGET_IS_OSX)
     set(NODE_PORT_IS_APPLE ON)
 endif()
-if(VCPKG_CRT_LINKAGE STREQUAL "static")
+# The exported config refuses a consumer whose CRT does not match, so this has to record what
+# the library was built with - and a shared build is /MD whatever the triplet says, because
+# configure.py sets force_dynamic_crt whenever --shared is passed (issue #179).
+if(VCPKG_CRT_LINKAGE STREQUAL "static" AND NOT _node_shared_build)
     set(NODE_PORT_CRT_STATIC ON)
 endif()
 # GNU linkers are the ones that get $<LINK_GROUP:RESCAN>: Windows' link.exe rescans the archive

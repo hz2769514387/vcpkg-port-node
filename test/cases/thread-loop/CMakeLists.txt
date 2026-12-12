@@ -12,8 +12,10 @@ find_package(Threads REQUIRED)
 target_link_libraries(thread_loop PRIVATE Threads::Threads)
 
 add_test(NAME thread-loop.ticks COMMAND thread_loop "${CMAKE_CURRENT_SOURCE_DIR}/loop.js")
+# No PASS_REGULAR_EXPRESSION: with one, ctest ignores the exit code, so a script that threw
+# still passed as long as the host loop printed a tick count (issue #172). The exit code is the
+# verdict now - main.cpp returns non-zero when the runtime failed or the host never ticked.
 set_tests_properties(thread-loop.ticks PROPERTIES
-  PASS_REGULAR_EXPRESSION "host: [1-9][0-9]* ticks"
   FAIL_REGULAR_EXPRESSION "thread_loop:"
   TIMEOUT 180
   LABELS "smoke")

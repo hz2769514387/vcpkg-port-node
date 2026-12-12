@@ -8,11 +8,6 @@
     "vendored_read_at": "the deps/ tree of node-v26.15.0.tar.xz (sha512 in versions.json)"
   },
   "ports": {
-    "ada-url": {
-      "registry": "4.0.0",
-      "vendored": "4.0.0",
-      "vendored_source": "deps/ada/ada.h (ADA_VERSION)"
-    },
     "brotli": {
       "registry": "1.2.0",
       "vendored": "1.2.1",
