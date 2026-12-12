@@ -92,6 +92,25 @@ else()
     vcpkg_replace_string("${CURRENT_PACKAGES_DIR}/share/zlib/ZLIBConfig.cmake" [[_ZLIB_supported_components "shared" "static"]] [[_ZLIB_supported_components "shared"]])
 endif()
 
+# 1.4's config, asked without COMPONENTS, includes every supported component and then requires
+# both ZLIB::ZLIB (shared) and ZLIB::ZLIBSTATIC (static) to exist. A vcpkg triplet builds one
+# linkage, so the package that is installed is reported as missing - measured on the first
+# 26.15.0 matrix run, where every leg died in the node config's find_dependency(ZLIB). Only that
+# verdict is undone here: an unsupported or absent component still fails, because neither case
+# creates a target. Consumers normalize the target name themselves (the test project and the
+# node port's exported config both do).
+file(APPEND "${CURRENT_PACKAGES_DIR}/share/zlib/ZLIBConfig.cmake" [[
+
+# --- one linkage per triplet, added by the vcpkg port -------------------------------------
+if((TARGET ZLIB::ZLIB OR TARGET ZLIB::ZLIBSTATIC)
+   AND NOT ZLIB_FOUND
+   AND ZLIB_NOT_FOUND_MESSAGE MATCHES "not created")
+    set(ZLIB_FOUND TRUE)
+    unset(ZLIB_NOT_FOUND_MESSAGE)
+endif()
+# --- end -----------------------------------------------------------------------------------
+]])
+
 file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include")
 file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/share")
 
