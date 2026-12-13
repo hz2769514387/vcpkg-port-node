@@ -108,6 +108,29 @@ def ensure_issue(repo, title, body, dry_run):
         bare.stdout.strip() or "issue", ISSUE_LABEL, ISSUE_LABEL)
 
 
+def close_issue(repo, title, comment, dry_run):
+    """Close the open issue with this title, if there is one.
+
+    The counterpart of ensure_issue: a watcher whose finding is gone has to take its issue
+    with it, or the repository keeps a pile of findings that are no longer true. Together with
+    one stable title per finding this is what makes "exactly one open issue" true while the pin
+    moves and false once it has caught up.
+    """
+    if dry_run:
+        # Same rule as ensure_issue: a dry run has to work without credentials.
+        return "would close %r in %s" % (title, repo)
+
+    existing = find_issue(repo, title)
+    if existing is None:
+        return "no open issue %r" % title
+    proc = subprocess.run(
+        ["gh", "issue", "close", str(existing), "--repo", repo, "--comment", comment],
+        capture_output=True, text=True, check=False,
+    )
+    return "closed issue #%d" % existing if proc.returncode == 0 else (
+        "gh issue close failed: %s" % proc.stderr.strip())
+
+
 def emit_outputs(heading, payload):
     """Feed `$GITHUB_OUTPUT` / `$GITHUB_STEP_SUMMARY` when running inside Actions."""
     output_path = os.environ.get("GITHUB_OUTPUT")

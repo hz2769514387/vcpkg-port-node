@@ -77,7 +77,7 @@ def self_check() -> int:
         if not check(root):
             print("self-check failed: a changed byte was not reported")
             return 1
-    print("self-check ok: nine files compared, one changed byte detected")
+    print("self-check ok: ten files compared, one changed byte detected")
     return 0
 
 

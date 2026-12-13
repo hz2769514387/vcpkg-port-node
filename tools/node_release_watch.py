@@ -44,7 +44,7 @@ import subprocess
 import sys
 import urllib.request
 
-from release_watch_common import ensure_issue, emit_outputs, fail, github_repo
+from release_watch_common import close_issue, emit_outputs, ensure_issue, fail, github_repo
 
 INDEX_URL = "https://nodejs.org/dist/index.json"
 MANIFEST = "ports/node/vcpkg.json"
@@ -117,14 +117,21 @@ def classify(pinned, releases):
 
 
 
-def issue_title(kind, version, pinned):
-    """One stable title per finding, so reruns update the issue instead of duplicating it."""
-    pinned_major = pinned.split(".", 1)[0]
+def issue_title(kind):
+    """One title per kind, so a moving upstream updates one issue instead of minting a new one.
+
+    The version lives in the body, which ensure_issue rewrites on every run: a title that
+    carries it makes every upstream patch a new issue and nothing ever closes the old one.
+    """
     if kind == "same-line":
-        return "[release watch] Node.js v%s available (this repository pins v%s)" % (
-            version, pinned)
-    return "[release watch] Node.js v%s line opened (this repository targets v%s.x)" % (
-        version, pinned_major)
+        return "[release watch] Node.js patch available"
+    return "[release watch] a newer Node.js line opened"
+
+
+STALE_COMMENT = (
+    "The pin has caught up: this finding is no longer true, so the watcher closed it. "
+    "A newer one opens by itself when upstream moves again."
+)
 
 
 def render_body(kind, pinned, finding, extra):
@@ -203,14 +210,14 @@ def main(argv=None):
     if same_line and same_line[0] > pinned_key:
         findings.append((
             "same-line",
-            issue_title("same-line", same_line[1], pinned),
+            issue_title("same-line"),
             render_body("same-line", pinned,
                         (same_line[1], same_line[2], date_by_version.get(same_line[1])), None),
         ))
     if newest_line and newest_line[0][0] > pinned_key[0]:
         findings.append((
             "new-line",
-            issue_title("new-line", newest_line[1], pinned),
+            issue_title("new-line"),
             render_body("new-line", pinned,
                         (newest_line[1], newest_line[2], date_by_version.get(newest_line[1])), None),
         ))
@@ -223,16 +230,22 @@ def main(argv=None):
         "new_line_available": "true" if any(k == "new-line" for k, _, _ in findings) else "false",
     }
 
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    dry_run = args.dry_run or not token
+
     if not findings:
         emit_outputs("Node.js release watch", report)
         if args.as_json:
             print(json.dumps(report, indent=2))
         else:
             print("v%s is the newest release of its line; nothing to report." % pinned)
+        if not dry_run:
+            repo = github_repo(root)
+            for kind in ("same-line", "new-line"):
+                print("stale %s: %s" % (
+                    kind, close_issue(repo, issue_title(kind), STALE_COMMENT, dry_run)))
         return 0
 
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    dry_run = args.dry_run or not token
     results = []
     if dry_run and not args.dry_run:
         print("no GH_TOKEN / GITHUB_TOKEN in the environment: reporting only.\n")
