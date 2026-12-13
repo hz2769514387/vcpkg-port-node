@@ -47,7 +47,7 @@ import re
 import sys
 import urllib.request
 
-from release_watch_common import ensure_issue, emit_outputs, fail, github_repo, repo_root
+from release_watch_common import close_issue, emit_outputs, ensure_issue, fail, github_repo, repo_root
 
 LATEST_URL = "https://api.github.com/repos/microsoft/vcpkg/releases/latest"
 COMMIT_URL = "https://api.github.com/repos/microsoft/vcpkg/commits/%s"
@@ -98,8 +98,15 @@ def tag_key(tag):
     return tuple(int(part) for part in match.groups())
 
 
-def issue_title(latest, pinned):
-    return "[release watch] vcpkg %s available (this repository pins %s)" % (latest, pinned)
+def issue_title():
+    """One title, so a moving upstream updates one issue instead of minting a new one."""
+    return "[release watch] vcpkg release available"
+
+
+STALE_COMMENT = (
+    "The pin has caught up: this finding is no longer true, so the watcher closed it. "
+    "A newer one opens by itself when upstream moves again."
+)
 
 
 def render_body(latest, pinned, published, commit, url):
@@ -162,6 +169,9 @@ def main(argv=None):
             print(json.dumps(report, indent=2))
         else:
             print("%s is the newest vcpkg release; nothing to report." % pinned)
+        if not (args.dry_run or not token):
+            print("stale: %s" % close_issue(github_repo(root), issue_title(),
+                                            STALE_COMMENT, False))
         return 0
 
     # Something new: the upgrade needs the exact commit the workflows check out, so this is
@@ -176,7 +186,7 @@ def main(argv=None):
     report["update_available"] = "true"
     report["commit"] = commit
 
-    title = issue_title(tag, pinned)
+    title = issue_title()
     body = render_body(tag, pinned, published, commit, LATEST_URL)
     dry_run = args.dry_run or not token
     if dry_run and not args.dry_run:

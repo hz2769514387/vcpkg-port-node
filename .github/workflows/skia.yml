@@ -57,8 +57,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: skia-${{ github.ref }}
-  cancel-in-progress: true
+  # A scheduled run shares refs/heads/main with a push, so the group has to separate them:
+  # otherwise any push cancels the weekly drift run, and a second push cancels the first
+  # commit's multi-hour matrix (issue #176). Only a pull request's own pushes supersede each
+  # other, so that is the only case that cancels.
+  group: skia-${{ github.event_name == 'schedule' && 'schedule' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

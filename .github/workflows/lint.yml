@@ -15,6 +15,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -23,13 +27,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The history scan below walks every blob reachable from every ref; a depth-1 clone
+          # gives it one commit's tree, which is not the history (issue #169).
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
 
       - name: Install the lint dependencies
-        run: python3 -m pip install pyyaml
+        run: python3 -m pip install "pyyaml==6.0.4"
 
       - name: Version files match the ports
         run: python3 tools/version_tree.py --check
@@ -45,7 +53,7 @@ jobs:
 
       - name: The copyable GUI example is the code the tests execute
         # examples/gui is what a consumer lifts into their own project; test/cases/gui is what the
-        # suite asserts. Nine files are shared byte-for-byte, so a comment edit on one side can no
+        # suite asserts. Ten files are shared byte-for-byte, so a comment edit on one side can no
         # longer leave the other silently behind.
         run: python3 tools/check_gui_example.py
 
