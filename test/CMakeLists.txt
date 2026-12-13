@@ -203,7 +203,22 @@ add_subdirectory(cases/zlib)
 # return() quietly when a tool or a tree is missing, and a leg that loses Python or dumpbin
 # comes back green with fewer tests (issue #172). These names exist on every configuration;
 # the conditional ones are checked where their condition holds.
+#
+# `TESTS` is a per-directory property, so a read here is empty: every case registers its tests
+# in its own subdirectory (issues #172, #173). Walk the subtree to collect them all.
 get_property(_node_test_registered DIRECTORY PROPERTY TESTS)
+get_property(_node_test_scan DIRECTORY PROPERTY SUBDIRECTORIES)
+while(_node_test_scan)
+  list(POP_FRONT _node_test_scan _node_test_dir)
+  get_property(_node_test_dir_tests DIRECTORY "${_node_test_dir}" PROPERTY TESTS)
+  list(APPEND _node_test_registered ${_node_test_dir_tests})
+  get_property(_node_test_dir_subdirs DIRECTORY "${_node_test_dir}" PROPERTY SUBDIRECTORIES)
+  list(APPEND _node_test_scan ${_node_test_dir_subdirs})
+endwhile()
+unset(_node_test_dir_tests)
+unset(_node_test_dir_subdirs)
+unset(_node_test_dir)
+unset(_node_test_scan)
 set(_node_test_required
   abi.napi_version
   coexist.same_process
