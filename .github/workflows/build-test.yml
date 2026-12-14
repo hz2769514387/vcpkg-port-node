@@ -278,11 +278,22 @@ jobs:
           # needs no array and behaves the same on every bash.
           : "${CONFIGS:=Release}"
           IFS=',' read -r -a cfgs <<< "$CONFIGS"
+          # The symbol audit scans the installed prefix, which does not depend on the consumer
+          # configuration: running it once per leg answers the same question at twice the cost
+          # (issue #173). The first configuration runs it, the rest exclude the label.
+          first_cfg=1
           for cfg in "${cfgs[@]}"; do
             opts="-LE node-suite"
             case ",${SUITE_CONFIGS:-}," in
               *",$cfg,"*) opts="" ;;
             esac
+            if [ "$first_cfg" = 0 ]; then
+              case "$opts" in
+                "") opts="-LE symbols" ;;
+                *)  opts="${opts},symbols" ;;
+              esac
+            fi
+            first_cfg=0
             echo "::group::ctest $cfg ($opts)"
             # -C is only meaningful for multi-config generators (Visual Studio); the
             # single-config ones ignore it.

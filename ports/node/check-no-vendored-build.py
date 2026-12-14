@@ -44,6 +44,8 @@ DEFAULT_VENDORED = (
     "deps/brotli",
     "deps/cares",
     "deps/histogram",
+    # ICU is externalized too, through --with-intl=system-icu rather than a --shared-* flag.
+    "deps/icu-small",
     "deps/libffi",
     "deps/LIEF",
     "deps/llhttp",
@@ -82,6 +84,11 @@ DEFAULT_VENDORED_EXCEPTIONS = (
 #:
 #: The last one is not optional. `v8_zlib.ninja` has exactly that shape, so a check that knew
 #: only the first two would read straight past the vendored zlib sources it exists to catch.
+#: Why the *leading* input and not every token: a ninja line also carries include paths
+#: (`-I../../deps/zlib`), defines and order-only dependencies, and a token scan would read
+#: those as compile inputs and report vendored directories that are merely named. The forms
+#: above are the three shapes a compile input takes in gyp's output, and every one of them
+#: puts the source where this list expects it.
 LEADING_FORMS = (
     "    ../..",
     "    cxx ../..",
@@ -159,6 +166,13 @@ def main(argv=None):
     vendored = args.vendored or list(DEFAULT_VENDORED)
     exceptions = args.exceptions or list(DEFAULT_VENDORED_EXCEPTIONS)
     found, scanned = check(build_dir, vendored, exceptions)
+
+    if scanned == 0:
+        # A build directory with no ninja files - or the wrong directory - used to read as a
+        # clean externalization. It is not: nothing was looked at (issue #180).
+        sys.stderr.write("no ninja files under %s: this check scanned nothing, and a check "
+                         "that scanned nothing is not a clean result\n" % build_dir)
+        return 2
 
     if not found:
         print("no compile step from a vendored copy (%d ninja files scanned)" % scanned)

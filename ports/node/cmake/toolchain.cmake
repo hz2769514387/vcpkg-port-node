@@ -185,6 +185,11 @@ if(VCPKG_TARGET_IS_WINDOWS)
     if(VCPKG_CRT_LINKAGE STREQUAL "dynamic")
         set(ENV{NODE_PORT_FORCE_DYNAMIC_CRT} "1")
         message(STATUS "node port: VCPKG_CRT_LINKAGE=dynamic -> /MD, /MDd")
+    elseif(_node_shared_build)
+        # configure.py forces the dynamic CRT for --shared, so a static triplet with a shared
+        # libnode still builds /MD; the log has to say what was built, not what was asked for
+        # (issue #179).
+        message(STATUS "node port: VCPKG_CRT_LINKAGE=static with a shared libnode -> /MD, /MDd")
     else()
         message(STATUS "node port: VCPKG_CRT_LINKAGE=${VCPKG_CRT_LINKAGE} -> /MT, /MTd")
     endif()

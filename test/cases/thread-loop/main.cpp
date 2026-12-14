@@ -114,5 +114,10 @@ int main(int argc, char* argv[]) {
 
   std::printf("host: %lu ticks while the runtime ran on its own thread\n",
               host_ticks.load());
-  return runtime_exit_code;
+  if (runtime_exit_code != 0) {
+    return runtime_exit_code;
+  }
+  // With the pass regex gone the exit code is the verdict, so a host loop that never ticked
+  // has to fail here rather than print a number nobody reads (issue #172).
+  return host_ticks.load() == 0 ? 1 : 0;
 }

@@ -25,8 +25,11 @@ target_link_libraries(coexist_consumer PRIVATE
   ZLIB::ZLIB)
 target_compile_features(coexist_consumer PRIVATE cxx_std_20)
 
+# versions.js is the assertion this case exists for: the runtime must report the libraries the
+# process linked directly, which is the one-copy property (issue #172). exit_ok.js only proved
+# that a script can run.
 add_test(NAME coexist.same_process
-  COMMAND coexist_consumer "${NODE_TEST_EMBED_DIR}/exit_ok.js")
+  COMMAND coexist_consumer "${CMAKE_CURRENT_SOURCE_DIR}/versions.js")
 set_tests_properties(coexist.same_process PROPERTIES TIMEOUT 180 LABELS "smoke")
 
 # Its DLLs live next to the library, not next to this executable (Windows shared only).
