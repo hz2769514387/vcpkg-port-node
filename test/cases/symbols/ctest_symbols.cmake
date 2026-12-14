@@ -30,32 +30,78 @@ endif()
 # that silence, which is why the lookup has to actually succeed.
 set(_node_port_symtool_arg "")
 if(WIN32)
-  set(_node_port_dumpbin_hints)
-  # `$ENV{ProgramFiles(x86)}` cannot be written directly: CMake rejects '(' in a variable
-  # name. Build the hint from the name instead, so both Program Files roots are tried.
-  set(_node_port_vswhere_hints)
-  foreach(_node_port_pf "ProgramFiles(x86)" "ProgramFiles")
-    if(DEFINED ENV{${_node_port_pf}})
-      list(APPEND _node_port_vswhere_hints "$ENV{${_node_port_pf}}/Microsoft Visual Studio/Installer")
-    endif()
+  # dumpbin lives in the MSVC toolset's bin, while clang-cl and lld-link live in LLVM's bin and
+  # CMake's ClangCL platform resolves llvm-rc / llvm-mt from LLVM too. The CMake process is
+  # outside vcvars, so "beside the tool" never reaches dumpbin. Scan the Visual Studio install
+  # roots directly first (the CI images install VS there), preferring the triplet's
+  # architecture; then ask vswhere for a custom install; then fall back to the tool directories.
+  #
+  # This had never worked for a clang-cl consumer: the audit silently returned, so Windows
+  # static legs ran no symbol audit at all (issue #173). The case guard from #172 now refuses
+  # that silence, which is why the lookup has to succeed.
+  set(_node_port_dumpbins)
+  foreach(_node_port_vs_root "C:/Program Files/Microsoft Visual Studio"
+                             "C:/Program Files (x86)/Microsoft Visual Studio")
+    file(GLOB _node_port_root_dumpbins
+         "${_node_port_vs_root}/*/*/VC/Tools/MSVC/*/bin/Host*/*/dumpbin.exe")
+    list(APPEND _node_port_dumpbins ${_node_port_root_dumpbins})
   endforeach()
-  unset(_node_port_pf)
-  find_program(NODE_PORT_VSWHERE NAMES vswhere HINTS ${_node_port_vswhere_hints})
-  unset(_node_port_vswhere_hints)
-  if(NODE_PORT_VSWHERE)
-    execute_process(
-      COMMAND "${NODE_PORT_VSWHERE}" -latest -products * -property installationPath
-      OUTPUT_VARIABLE _node_port_vs_path OUTPUT_STRIP_TRAILING_WHITESPACE)
-    if(_node_port_vs_path)
-      file(GLOB _node_port_dumpbins
-           "${_node_port_vs_path}/VC/Tools/MSVC/*/bin/Host*/${VCPKG_TARGET_ARCHITECTURE}/dumpbin.exe")
-      if(_node_port_dumpbins)
-        list(SORT _node_port_dumpbins)
-        list(GET _node_port_dumpbins -1 NODE_PORT_DUMPBIN)
+  unset(_node_port_root_dumpbins)
+  if(_node_port_dumpbins)
+    set(_node_port_arch_dumpbins)
+    if(VCPKG_TARGET_ARCHITECTURE)
+      foreach(_node_port_candidate IN LISTS _node_port_dumpbins)
+        if(_node_port_candidate MATCHES "/${VCPKG_TARGET_ARCHITECTURE}/dumpbin[.]exe$")
+          list(APPEND _node_port_arch_dumpbins "${_node_port_candidate}")
+        endif()
+      endforeach()
+    endif()
+    if(_node_port_arch_dumpbins)
+      set(_node_port_dumpbins ${_node_port_arch_dumpbins})
+    endif()
+    list(SORT _node_port_dumpbins)
+    list(GET _node_port_dumpbins -1 NODE_PORT_DUMPBIN)
+  endif()
+  unset(_node_port_dumpbins)
+  unset(_node_port_arch_dumpbins)
+
+  if(NOT NODE_PORT_DUMPBIN)
+    # A custom VS install location. `$ENV{ProgramFiles(x86)}` cannot be written directly:
+    # CMake rejects '(' in a variable name, so build the hint from the name.
+    set(_node_port_vswhere_hints)
+    foreach(_node_port_pf "ProgramFiles(x86)" "ProgramFiles")
+      if(DEFINED ENV{${_node_port_pf}})
+        list(APPEND _node_port_vswhere_hints "$ENV{${_node_port_pf}}/Microsoft Visual Studio/Installer")
+      endif()
+    endforeach()
+    unset(_node_port_pf)
+    list(APPEND _node_port_vswhere_hints
+         "C:/Program Files (x86)/Microsoft Visual Studio/Installer"
+         "C:/Program Files/Microsoft Visual Studio/Installer")
+    find_program(NODE_PORT_VSWHERE NAMES vswhere HINTS ${_node_port_vswhere_hints})
+    unset(_node_port_vswhere_hints)
+    if(NODE_PORT_VSWHERE)
+      execute_process(
+        COMMAND "${NODE_PORT_VSWHERE}" -latest -products * -property installationPath
+        OUTPUT_VARIABLE _node_port_vs_path OUTPUT_STRIP_TRAILING_WHITESPACE)
+      if(_node_port_vs_path)
+        file(GLOB _node_port_arch_dumpbins
+             "${_node_port_vs_path}/VC/Tools/MSVC/*/bin/Host*/${VCPKG_TARGET_ARCHITECTURE}/dumpbin.exe")
+        if(NOT _node_port_arch_dumpbins)
+          file(GLOB _node_port_arch_dumpbins
+               "${_node_port_vs_path}/VC/Tools/MSVC/*/bin/Host*/*/dumpbin.exe")
+        endif()
+        if(_node_port_arch_dumpbins)
+          list(SORT _node_port_arch_dumpbins)
+          list(GET _node_port_arch_dumpbins -1 NODE_PORT_DUMPBIN)
+        endif()
       endif()
     endif()
+    unset(_node_port_arch_dumpbins)
   endif()
+
   if(NOT NODE_PORT_DUMPBIN)
+    set(_node_port_dumpbin_hints)
     foreach(_node_port_tool CMAKE_CXX_COMPILER CMAKE_LINKER CMAKE_RC_COMPILER CMAKE_MT)
       if(EXISTS "${${_node_port_tool}}")
         get_filename_component(_node_port_tool_dir "${${_node_port_tool}}" DIRECTORY)
@@ -64,11 +110,13 @@ if(WIN32)
     endforeach()
     find_program(NODE_PORT_DUMPBIN NAMES dumpbin HINTS ${_node_port_dumpbin_hints})
   endif()
+
   unset(_node_port_tool_dir)
   unset(_node_port_dumpbin_hints)
   if(NOT NODE_PORT_DUMPBIN)
-    message(WARNING "dumpbin not found (asked vswhere, then PATH and the compiler, linker and "
-                    "resource-tool directories); skipping symbol audit")
+    message(WARNING "dumpbin not found (scanned the Visual Studio install roots, asked vswhere, "
+                    "then PATH and the compiler, linker and resource-tool directories); "
+                    "skipping symbol audit")
     return()
   endif()
   set(_node_port_symtool_arg --dumpbin "${NODE_PORT_DUMPBIN}")
