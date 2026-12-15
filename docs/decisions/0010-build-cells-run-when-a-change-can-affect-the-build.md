@@ -1,6 +1,6 @@
 # 10. The build cells run only when a change can affect what is built
 
-- Status: Accepted
+- Status: Superseded in part by [0018](0018-required-checks-are-the-build-gates.md)
 - Date: 2026-10-28
 - Amends: [0004](0004-continuous-integration.md)'s tiering. The two tiers stay; what changes is
   when the expensive one is worth paying for.

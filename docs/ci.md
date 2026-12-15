@@ -21,18 +21,20 @@ here ([0002](decisions/0002-node-version-policy.md), [0003](decisions/0003-vcpkg
 
 ### When the build cells run
 
-The four build workflows (`ci.yml`, `debug.yml`, `matrix.yml`, `skia.yml`) trigger only when a
-path that can change what is built has changed:
-`ports/**`, `test/**`, `tools/**`, `.github/**`, `versions.json`, `versions/**`. A change to
-documentation alone - `docs/**`, the repository's own markdown - runs **Lint only**, which is the tier
-that can fail on it. `.github/workflows/lint.yml` is the list of what that tier checks; this
-paragraph does not repeat it, because a list in prose stops matching the workflow the day a step
-is added.
+The three blocking build workflows (`ci.yml`, `debug.yml`, `matrix.yml`) start on every pull
+request. Each begins with a `classify` job that decides whether the change can affect what is
+built (`ports/**`, `test/**`, `tools/**`, `.github/**`, `versions.json`, `versions/**`). When it
+cannot - a documentation-only change, `docs/**` or the repository's own markdown - the heavy legs
+are skipped and the workflow's gate passes in about a minute; when it can, the legs run.
 
-That is [ADR 0010](decisions/0010-build-cells-run-when-a-change-can-affect-the-build.md), and it
-changes what "green" means for such a commit: Lint green, and no matrix result *because there was no
-matrix question*. Scheduled and manual runs are not filtered - their purpose is to notice drift, not
-to judge a change.
+That is [ADR 0018](decisions/0018-required-checks-are-the-build-gates.md), which supersedes the
+"runs only when" half of [ADR 0010](decisions/0010-build-cells-run-when-a-change-can-affect-the-build.md):
+the intent is the same (a documentation-only change does not build), but the decision is applied by
+a `classify` job rather than a `pull_request` `paths:` filter, because branch protection requires a
+check that is always present. `ci-gate`, `debug-gate` and `matrix-gate` - one per workflow - are the
+required checks; each fails when any blocking leg of its workflow did not pass and passes when there
+was nothing to build. `skia.yml` stays a path-filtered, experimental workflow and is not required.
+Scheduled and manual runs always build - their purpose is to notice drift, not to judge a change.
 
 The failure mode to watch is the list itself: a file a build reads that is not on it stops being
 built, silently. The list is short, it lives in three files that are themselves under `.github/**`

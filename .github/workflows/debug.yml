@@ -37,13 +37,6 @@ on:
       - 'versions.json'
       - 'versions/**'
   pull_request:
-    paths:
-      - 'ports/**'
-      - 'test/**'
-      - 'tools/**'
-      - '.github/**'
-      - 'versions.json'
-      - 'versions/**'
   schedule:
     - cron: '47 4 * * 1'
   workflow_dispatch:
@@ -62,7 +55,42 @@ permissions:
 jobs:
   # One job per platform rather than a matrix - see the note in ci.yml. The four cells above,
   # with the Debug consumer instead of the Release one.
+  # Decide whether this run has a build to do (ADR 0018). The pull_request trigger is no longer
+  # path-filtered, so this starts on every pull request; a documentation-only change sets
+  # build=false, the four Debug legs skip, and debug-gate passes in seconds.
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.paths.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          if ! changed=$(git diff --name-only "${base}...${head}" 2>/dev/null); then
+            echo "could not diff ${base}...${head}; treating as build-affecting"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'changed files:\n%s\n' "${changed}"
+          if printf '%s\n' "${changed}" | grep -Eq '^(ports/|test/|tools/|\.github/|versions[.]json$|versions/)'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
   windows:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -75,6 +103,8 @@ jobs:
       timeout-minutes: 330
 
   windows-arm64:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -92,6 +122,8 @@ jobs:
   # worse than a gap that is written down.
 
   macos:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -104,6 +136,8 @@ jobs:
       timeout-minutes: 330
 
   macos-x64:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -116,9 +150,42 @@ jobs:
       timeout-minutes: 330
 
   logs:
-    needs: [windows, windows-arm64, macos, macos-x64]
-    if: always()
+    needs: [classify, windows, windows-arm64, macos, macos-x64]
+    if: ${{ always() && needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/logs.yml
     secrets: inherit
     with:
       label: debug
+
+  # The single required check for this workflow (ADR 0018): always present, passing when there
+  # was nothing to build, failing when any Debug leg did not pass.
+  debug-gate:
+    needs: [classify, windows, windows-arm64, macos, macos-x64]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Debug leg passed, or there was nothing to build
+        env:
+          BUILD: ${{ needs.classify.outputs.build }}
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.classify.result }}" != "success" ]; then
+            echo "::error::the classify job did not run; cannot tell whether a build was needed"
+            exit 1
+          fi
+          if [ "${BUILD}" != "true" ]; then
+            echo "No build-affecting change; the Debug legs were skipped on purpose."
+            exit 0
+          fi
+          ok=1
+          for r in \
+            "${{ needs.windows.result }}" \
+            "${{ needs.windows-arm64.result }}" \
+            "${{ needs.macos.result }}" \
+            "${{ needs.macos-x64.result }}"; do
+            if [ "${r}" != "success" ]; then
+              echo "::error::a Debug leg ended '${r}', not success"
+              ok=0
+            fi
+          done
+          exit $((1 - ok))
