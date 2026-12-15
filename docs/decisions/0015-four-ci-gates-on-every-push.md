@@ -1,6 +1,6 @@
 # 0015 - Four CI gates on every push, through the consumer
 
-Status: Accepted
+Status: Superseded in part by [0018](0018-required-checks-are-the-build-gates.md)
 Date: 2026-11-24
 Supersedes: [0004](0004-continuous-integration.md)
 

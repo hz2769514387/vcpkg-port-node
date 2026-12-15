@@ -105,6 +105,22 @@ jobs:
         # when the SDK was missing. `cmake -P` drives all five in under a second, on any platform.
         run: python3 tools/check_msvc_environment_report.py
 
+  # The two upstream-feed probes reach nodejs.org and api.github.com. They live here, not in
+  # `hygiene`, because `hygiene` is the required check and a nodejs.org outage or an
+  # api.github.com rate limit must not block every merge (issue #168). This job is deliberately
+  # not required: it still catches a parser regression, but its failure does not gate a pull
+  # request.
+  upstream-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
       - name: The release watcher still parses the upstream feed
         run: python3 tools/node_release_watch.py --dry-run
 

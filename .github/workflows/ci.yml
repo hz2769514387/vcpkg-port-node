@@ -35,13 +35,6 @@ on:
       - 'versions.json'
       - 'versions/**'
   pull_request:
-    paths:
-      - 'ports/**'
-      - 'test/**'
-      - 'tools/**'
-      - '.github/**'
-      - 'versions.json'
-      - 'versions/**'
   workflow_dispatch:
 
 concurrency:
@@ -65,7 +58,43 @@ jobs:
   # Six legs: both architectures on each of the three platforms the manifest claims.
   # macOS x64 is a cross build from an arm64 image (see the x64-osx preset), which is why
   # that leg also needs the Rosetta guard and the Mach-O architecture assertion.
+  # Decide whether this run has a build to do. The pull_request trigger is no longer
+  # path-filtered - a required check that never runs can never be satisfied (ADR 0018) - so
+  # this starts on every pull request. A documentation-only change sets build=false, the heavy
+  # legs below skip, and ci-gate passes in seconds, so a docs change stays as cheap as before.
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.paths.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          if ! changed=$(git diff --name-only "${base}...${head}" 2>/dev/null); then
+            echo "could not diff ${base}...${head}; treating as build-affecting"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'changed files:\n%s\n' "${changed}"
+          if printf '%s\n' "${changed}" | grep -Eq '^(ports/|test/|tools/|\.github/|versions[.]json$|versions/)'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
   windows:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -78,6 +107,8 @@ jobs:
       expect-arch: x64
 
   windows-arm64:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -90,6 +121,8 @@ jobs:
       expect-arch: ARM64
 
   linux:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -101,6 +134,8 @@ jobs:
       suite-configs: Release
 
   linux-arm64:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -112,6 +147,8 @@ jobs:
       suite-configs: Release
 
   macos:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -124,6 +161,8 @@ jobs:
       expect-arch: arm64
 
   macos-x64:
+    needs: classify
+    if: ${{ needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/build-test.yml
     secrets: inherit
     with:
@@ -135,11 +174,50 @@ jobs:
       timeout-minutes: 300
       expect-arch: x86_64
 
-  # One archive with every leg's logs, instead of one artifact per platform.
+  # One archive with every leg's logs, instead of one artifact per platform. Skipped when the
+  # legs were skipped because there was no build to run.
   logs:
-    needs: [windows, windows-arm64, linux, linux-arm64, macos, macos-x64]
-    if: always()
+    needs: [classify, windows, windows-arm64, linux, linux-arm64, macos, macos-x64]
+    if: ${{ always() && needs.classify.outputs.build == 'true' }}
     uses: ./.github/workflows/logs.yml
     secrets: inherit
     with:
       label: ci
+
+  # The single required check for this workflow (ADR 0018). Branch protection requires this
+  # name, not the individual legs: it always appears, passes when there was nothing to build (a
+  # documentation-only change skips the legs above), and fails when any blocking leg did not
+  # pass. Listing the legs themselves would make a skipped-on-purpose leg indistinguishable
+  # from a never-registered one, and a documentation-only pull request would block forever.
+  ci-gate:
+    needs: [classify, windows, windows-arm64, linux, linux-arm64, macos, macos-x64]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every blocking leg passed, or there was nothing to build
+        env:
+          BUILD: ${{ needs.classify.outputs.build }}
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.classify.result }}" != "success" ]; then
+            echo "::error::the classify job did not run; cannot tell whether a build was needed"
+            exit 1
+          fi
+          if [ "${BUILD}" != "true" ]; then
+            echo "No build-affecting change; the build legs were skipped on purpose."
+            exit 0
+          fi
+          ok=1
+          for r in \
+            "${{ needs.windows.result }}" \
+            "${{ needs.windows-arm64.result }}" \
+            "${{ needs.linux.result }}" \
+            "${{ needs.linux-arm64.result }}" \
+            "${{ needs.macos.result }}" \
+            "${{ needs.macos-x64.result }}"; do
+            if [ "${r}" != "success" ]; then
+              echo "::error::a blocking build leg ended '${r}', not success"
+              ok=0
+            fi
+          done
+          exit $((1 - ok))
