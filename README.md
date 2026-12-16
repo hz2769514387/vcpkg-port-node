@@ -25,10 +25,11 @@ overlay port* below says why. Where the support stops is in *Known limits*.
 
 ## Status
 
-Released: **`20261118_node-26.13.1_vcpkg-2026.10.16`**. `main` is ahead of that release: it pins
-Node.js v26.15.0 and adds the `node-addon-api` overlay, the copyable GUI example and a
-non-blocking Skia leg. Every change goes through a pull request with the full matrix green on
-every push.
+Released: **`20261216_node-26.15.0_vcpkg-2026.10.16`** — `main` carries this release. It pins
+Node.js v26.15.0 and includes the `node-addon-api` overlay, the copyable GUI example, the
+non-blocking Skia leg, and the build-gate CI. Every change goes through a pull request, and the
+blocking build gates are required checks, so the full matrix is green on every build-affecting
+push.
 
 |             |                                                 |
 | ----------- | ----------------------------------------------- |

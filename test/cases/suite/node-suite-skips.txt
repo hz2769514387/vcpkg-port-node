@@ -134,3 +134,13 @@ test-process-execve | macos-x64 | SIGBUS under Rosetta 2, the fifth member of th
 test-fastutf8stream-flush | windows | races its own tmpdir cleanup: the official v26.13.1 x64 binary fails 72 of 80 invocations under 8-way concurrency, this build 66 of 80, both clean sequentially (issue #161)
 test-fastutf8stream-flush-mocks | windows | same exit-hook race as test-fastutf8stream-flush; official binary fails it under the same load (issue #161)
 test-fastutf8stream-sync | windows | same exit-hook race as test-fastutf8stream-flush; official binary fails it under the same load (issue #161)
+
+# -- macOS arm64: a case that times out under the parallel suite --------------
+# `test-http2-max-session-memory-response-limits` drives HTTP/2 sessions to the maxSessionMemory
+# limit and waits for the reset; inside the full parallel suite on the hosted arm64 macOS runner
+# it has repeatedly hit the driver's 6-minute per-test timeout (observed on the #184 and #185
+# pull requests and on a push to main) while passing on the rerun and on every other cell. That
+# is runner-load/timing, not a port behaviour - the memory-limit response it asserts is produced
+# on every other configuration. Re-check against the official arm64 macOS binary and re-examine
+# at the next Node.js bump; if it is fixed or marked FLAKY upstream, remove this entry.
+test-http2-max-session-memory-response-limits | macos-arm64 | times out at the driver's 6-minute per-test limit inside the parallel suite on the hosted arm64 macOS runner; passes on rerun and on every other cell (re-check against the official binary at the next Node.js bump)

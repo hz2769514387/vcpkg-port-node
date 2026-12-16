@@ -1,9 +1,9 @@
 {
   "port": {
-    "version": "20261118",
-    "released": false,
-    "tagged_version": "26.13.1",
-    "tagged_port_version": 1,
+    "version": "20261216",
+    "released": true,
+    "tagged_version": "26.15.0",
+    "tagged_port_version": 0,
     "manifest_version": "26.15.0",
     "manifest_port_version": 0
   },
