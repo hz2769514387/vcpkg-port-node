@@ -4,6 +4,55 @@ One entry per release tag: the same facts as that tag's GitHub Release body, kep
 repository reads without a network. Versions are dates — see
 [docs/versioning.md](docs/versioning.md) for why, and for what the three numbers mean.
 
+## 20261216 — Node.js 26.15.0, vcpkg 2026.10.16
+
+`20261216_node-26.15.0_vcpkg-2026.10.16`
+
+| | |
+|---|---|
+| Node.js | v26.15.0 (V8 14.6.202.34, `NODE_MODULE_VERSION` 147, napi 8, npm 11.21.3) |
+| vcpkg | 2026.10.16 (`9eec002df1cd109f8f104cd966a763daf9751489`), pinned |
+| port | `node` 26.15.0, `port-version` 0 |
+| verified by | the release pull request's CI, Debug and Matrix runs, plus benchmark 49747827957 (links in the GitHub Release) |
+
+Moves the pinned tree from Node.js 26.13.1 to **26.15.0** and lands the maintenance window's
+fixes. Every change went through a pull request; the blocking build gates are now required
+checks (ADR 0018), so a red blocking leg can no longer merge while an upstream outage no longer
+blocks one.
+
+### Node.js 26.15.0
+
+The tree and its dependency versions move to 26.15.0 (`versions.json` records the URL, SHA512,
+V8 14.6.202.34, `NODE_MODULE_VERSION` 147, napi 8 and npm 11.21.3). Overlay ports that had
+become byte-identical to the registry at the new pin were withdrawn, and the ones the registry
+still lags (`nghttp2`, `libffi`) are now genuinely carried.
+
+### Build and packaging
+
+- zlib builds its shared library again and keeps its names (`zs.lib`, `win32/zlib.def`); the
+  exported config accepts one linkage.
+- The exported config records the CRT from what `--shared` actually built (issue #179).
+- `check-no-vendored-build.py` fails when it scanned nothing and knows about `deps/icu-small`
+  (issue #180).
+
+### Tests and CI
+
+- A case that registers no test now fails configure, and the guard collects tests across the
+  case subdirectories (issues #172, #173). The symbol audit finds `dumpbin` through the Visual
+  Studio install and scans `debug/lib`.
+- CI gates: the required checks are `hygiene` plus `ci-gate`/`debug-gate`/`matrix-gate`, kept off
+  documentation-only changes by a `classify` job; the upstream-feed probes moved to a
+  non-required job (issue #168, ADR 0018).
+- The secret scan walks history and can fail; workflow inputs are passed as data (issues #169,
+  #171). One `concurrency` group per ref, so a push no longer cancels the matrix (issue #176).
+- `test-http2-max-session-memory-response-limits` is skipped on macOS arm64: it intermittently
+  hits the per-test timeout under the parallel suite on the hosted arm64 runner.
+
+### Docs
+
+- ADR 0017 (Skia painter) and ADR 0018 (required build gates), plus the drift fixes they
+  surfaced.
+
 ## 20261118 — Node.js 26.13.1, vcpkg 2026.10.16
 
 `20261118_node-26.13.1_vcpkg-2026.10.16`
