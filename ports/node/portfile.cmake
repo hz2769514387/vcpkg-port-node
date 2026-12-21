@@ -94,7 +94,7 @@ endif()
 # after the bump looked fine.
 vcpkg_download_distfile(NODE_ARCHIVE
     URLS "https://nodejs.org/dist/v${VERSION}/node-v${VERSION}.tar.xz"
-    SHA512 07c2a1cbcc805622a632725ce2ad949abccdc4553c80352745a5cfd1f71c8a46f50eeefaf9c3bd695c14de42c23876b96525e594ef29c3f0bf6d518f1f148d74
+    SHA512 ac014b7992e51a7cb095a33d18447c45b31ee0b05baff1e5bb6de0082b941da954edefc455e33bd4f20af660f7ce65a3750aea7a0e188303922b1b9a1e35a878
     FILENAME node-v${VERSION}.tar.xz
 )
 

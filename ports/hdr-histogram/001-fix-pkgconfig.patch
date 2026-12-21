@@ -1,23 +1,28 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 152273d..b90ede6 100644
+index 81a9f63..4085dce 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -113,6 +113,31 @@ if(${ZLIB_FOUND})
+@@ -133,6 +133,37 @@ if(HAVE_LIBATOMIC)
  else()
-     set(PC_REQUIRES_PRIVATE_ZLIB "")
+     set(PC_LIBS_PRIVATE_ATOMIC "")
  endif()
 +
++# The generated .pc file has to name a library that is actually installed. A static build
++# installs ${PROJECT_NAME}_static, not ${PROJECT_NAME}, and the private link dependencies are
++# platform-specific: -lws2_32 on Windows rather than the Unix -pthread/-lrt/-lm. The upstream
++# template hard-codes the Unix spelling, so compute the whole list here and splice in the
++# libatomic flag upstream already resolves.
 +if(HDR_HISTOGRAM_BUILD_STATIC)
 +    set(PROJECT_LIB_FILE_NAME "${PROJECT_NAME}_static")
 +else()
 +    set(PROJECT_LIB_FILE_NAME "${PROJECT_NAME}")
 +endif()
 +
++include(CheckLibraryExists)
 +set(PKGCONFIG_LIBS_PRIVATE)
 +if(WIN32)
 +    string(APPEND PKGCONFIG_LIBS_PRIVATE " -lws2_32")
 +else()
-+    find_package(Threads REQUIRED)
 +    string(APPEND PKGCONFIG_LIBS_PRIVATE " -pthread")
 +
 +    check_library_exists(rt clock_gettime "" HAVE_LIBRT)
@@ -30,12 +35,13 @@ index 152273d..b90ede6 100644
 +        string(APPEND PKGCONFIG_LIBS_PRIVATE " -lm")
 +    endif()
 +endif()
++string(APPEND PKGCONFIG_LIBS_PRIVATE "${PC_LIBS_PRIVATE_ATOMIC}")
 +
  configure_file(
      ${CMAKE_CURRENT_SOURCE_DIR}/${PROJECT_NAME}.pc.in
      ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.pc
 diff --git a/hdr_histogram.pc.in b/hdr_histogram.pc.in
-index 1151ab3..1249178 100644
+index 201744e..1249178 100644
 --- a/hdr_histogram.pc.in
 +++ b/hdr_histogram.pc.in
 @@ -8,5 +8,5 @@ URL: @CMAKE_PROJECT_HOMEPAGE_URL@
@@ -43,6 +49,6 @@ index 1151ab3..1249178 100644
  Requires.private: @PC_REQUIRES_PRIVATE_ZLIB@
  Cflags: -I${includedir}
 -Libs: -L${libdir} -l@PROJECT_NAME@
--Libs.private: -pthread -lm -lrt -L${libdir}
+-Libs.private: -pthread -lm -lrt @PC_LIBS_PRIVATE_ATOMIC@ -L${libdir}
 +Libs: -L${libdir} -l@PROJECT_LIB_FILE_NAME@
 +Libs.private: @PKGCONFIG_LIBS_PRIVATE@ -L${libdir}

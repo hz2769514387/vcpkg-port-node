@@ -4,10 +4,15 @@
     "commit": "9eec002df1cd109f8f104cd966a763daf9751489"
   },
   "node": {
-    "version": "26.15.0",
-    "vendored_read_at": "the deps/ tree of node-v26.15.0.tar.xz (sha512 in versions.json)"
+    "version": "26.15.1",
+    "vendored_read_at": "the deps/ tree of node-v26.15.1.tar.xz (sha512 in versions.json)"
   },
   "ports": {
+    "ada-url": {
+      "registry": "4.0.0",
+      "vendored": "4.1.1",
+      "vendored_source": "deps/ada/ada.h (ADA_VERSION)"
+    },
     "brotli": {
       "registry": "1.2.0",
       "vendored": "1.2.1",
@@ -25,8 +30,8 @@
     },
     "hdr-histogram": {
       "registry": "0.11.10",
-      "vendored": null,
-      "vendored_note": "deps/histogram carries no version macro; the number came from the repository's own reading and is not re-checked here"
+      "vendored": "0.12.1",
+      "vendored_source": "deps/histogram/include/hdr/hdr_histogram_version.h (HDR_HISTOGRAM_VERSION)"
     },
     "icu": {
       "registry": "78.3",
@@ -70,7 +75,7 @@
     },
     "node": {
       "registry": null,
-      "vendored": "26.15.0",
+      "vendored": "26.15.1",
       "vendored_source": "src/node_version.h"
     },
     "openssl": {

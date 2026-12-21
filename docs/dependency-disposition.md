@@ -1,18 +1,16 @@
-# Dependency disposition — Node.js v26.15.0 against vcpkg 2026.10.16
+# Dependency disposition — Node.js v26.15.1 against vcpkg 2026.10.16
 
 Every dependency Node.js carries, what vcpkg has, what was measured, and what we do about
 it. This is the reference behind `ports/` and its overlay ports; keep it in step with them.
 
-Node.js 26.15.0 keeps V8 14.6.202.34, libuv 1.52.1, c-ares 1.34.9, brotli 1.2.1,
-sqlite3 3.54.1, ada 4.0.0, LIEF 1.0.0 and ICU 78.3, and moves seven vendored copies:
-OpenSSL 3.5.9 → 3.5.10, zlib 1.3.2.1-motley → 1.4, nghttp2 1.70.0 → 1.71.0, llhttp 9.4.4 →
-9.5.0, simdjson 5.0.3 → 5.3.0, zstd 1.5.7 → 1.6.0 and libffi 3.8.0 → 3.8.2; npm moves
-11.20.0 → 11.21.3 and undici to 8.14.1. ngtcp2 1.25.0 → 1.26.0 and nghttp3 1.18.0 → 1.19.0
-move too and are not built at all - configure.py only honours `--shared-ngtcp2` /
-`--shared-nghttp3` under `--experimental-quic`, and neither this port nor the official
-release build enables QUIC. The measurements quoted below for the copies that did not move
-are the ones already recorded for the earlier trees; the seven that moved were re-compared
-against their new upstream tarballs (§5).
+Node.js 26.15.1 is a patch release on 26.15.0. It keeps V8 14.6.202.34, OpenSSL 3.5.10,
+libuv 1.52.1, c-ares 1.34.9, brotli 1.2.1, sqlite3 3.54.1, LIEF 1.0.0, ICU 78.3 and npm
+11.21.3, and moves two vendored copies: ada 4.0.0 → 4.1.1 and hdr-histogram 0.12.0 → 0.12.1.
+The measurements quoted below are the ones already recorded for the 26.15.0 tree and are
+carried over unchanged for everything except those two, which were re-read and re-compared
+against their new upstream tarballs. ngtcp2 and nghttp3 are still not built at all -
+configure.py only honours `--shared-ngtcp2` / `--shared-nghttp3` under `--experimental-quic`,
+and neither this port nor the official release build enables QUIC.
 
 ## 1. Decision rule
 
@@ -50,7 +48,7 @@ registry's `expected-lite`). LIEF's own dependency set is dispositioned in §3.1
 ## 2. How these numbers were produced
 
 - **Node.js side**: the official release tarball the port downloads and hash-pins — the
-  version column of §3 was read from `node-v26.15.0.tar.xz`, the byte-level pass quoted in
+  version column of §3 was read from `node-v26.15.1.tar.xz`, the byte-level pass quoted in
   §5 from `node-v26.12.0.tar.xz`. Versions were read from the source itself —
   `include/uv/version.h`, `VERSION.dat`, `zlib.h`, `include/LIEF/version.h`,
   `README.chromium`, `package.json` and so on — not from upstream documentation.
@@ -75,7 +73,7 @@ registry's `expected-lite`). LIEF's own dependency set is dispositioned in §3.1
 
 ## 3. Version baseline
 
-Versions read from the Node.js v26.15.0 source tree. "vcpkg" is release 2026.10.16.
+Versions read from the Node.js v26.15.1 source tree. "vcpkg" is release 2026.10.16.
 
 The machine-readable copy of these two columns - Node.js's version and vcpkg's, per overlay -
 is [`overlay-versions.json`](overlay-versions.json), and `tools/overlay_report.py --check`
@@ -91,10 +89,11 @@ practice. That is a weaker claim than the original pass and it is written down r
 re-running `tools/compare_vendored.py` against the new tarballs is worth an afternoon and not
 required by that upgrade. The 26.13.1 bump re-read the vendored column; the 26.15.0 bump
 re-read it again and re-compared the seven copies that moved against their new upstream
-tarballs (§5), so those rows are measured at this pin. The remaining byte-level comparisons
-are the 26.12.1 ones and say so.
+tarballs (§5), so those rows are measured at this pin. The 26.15.1 bump moved only ada
+(4.0.0 → 4.1.1) and hdr-histogram (0.12.0 → 0.12.1) and re-read those two. The remaining
+byte-level comparisons are the 26.12.1 ones and say so.
 
-| Dependency | Node.js 26.15.0 | vcpkg | Channel | Version verdict |
+| Dependency | Node.js 26.15.1 | vcpkg | Channel | Version verdict |
 |---|---|---|---|---|
 | V8 | 14.6.202.34 | — | none | vendored (node fork, no `--shared-v8`) |
 | openssl | 3.5.10 | 3.6.5 (overlay, same version as the registry) | `--shared-openssl` | vcpkg ahead of Node.js → use the overlay, which differs from the registry only in building the C code with clang-cl (ADR 0009) |
@@ -109,8 +108,8 @@ are the 26.12.1 ones and say so.
 | icu | 78.3 (icu-small) | 78.3 | `--with-intl=system-icu` | equal → use vcpkg (decision: full ICU) |
 | llhttp | 9.5.0 | 9.3.1 | `--shared-http-parser` | vcpkg behind → `ports/llhttp` pins 9.5.0, the public tag `release/v9.5.0`. Its source is byte-identical to the copy in the Node.js v26 tree - measured file by file, the only differences are Node.js's own `BUILD.gn`/`unofficial.gni` - so no Node.js patch is carried (issue #114) |
 | simdjson | 5.3.0 | 5.0.2 | `--shared-simdjson` | vcpkg behind → overlay pin 5.3.0 |
-| ada-url | 4.0.0 (amalgamation: `ADA_VERSION`) | 4.0.0 | `--shared-ada` | equal → use the registry port; the overlay that pinned the same version was withdrawn in issue #166 |
-| hdr-histogram | 0.12.0 | 0.11.10 | `--shared-hdr-histogram` | vcpkg behind → `ports/hdr-histogram` pins 0.12.0 (overlay) |
+| ada-url | 4.1.1 (amalgamation: `ADA_VERSION`) | 4.0.0 | `--shared-ada` | vcpkg behind → `ports/ada-url` pins 4.1.1; Node.js moved past the registry again, so the overlay returns after #166 withdrew the 4.0.0 one |
+| hdr-histogram | 0.12.1 | 0.11.10 | `--shared-hdr-histogram` | vcpkg behind → `ports/hdr-histogram` pins 0.12.1 (overlay) |
 | LIEF | 1.0.0 | 0.17.6 | `--shared-lief` | vcpkg behind a major → overlay pin 1.0.0 |
 | libffi | 3.8.2 | 3.8.0 | `--shared-ffi` | vcpkg behind → overlay at 3.8.2 |
 | perfetto | 58.2 | 53.0 | `--shared-perfetto` | **no overlay**: the channel is unwired (see below), and an overlay that nothing links would only shadow the registry for a consumer who names perfetto (issue #88) |
