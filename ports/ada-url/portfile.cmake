@@ -10,6 +10,7 @@ vcpkg_from_github(
     HEAD_REF main
     PATCHES
         no-cpm.patch
+        0001-msvc-arm64-neon-vector-init.patch
 )
 
 vcpkg_check_features(
