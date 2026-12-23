@@ -4,6 +4,32 @@ One entry per release tag: the same facts as that tag's GitHub Release body, kep
 repository reads without a network. Versions are dates — see
 [docs/versioning.md](docs/versioning.md) for why, and for what the three numbers mean.
 
+## 20261223 — Node.js 26.15.1, vcpkg 2026.10.16
+
+`20261223_node-26.15.1_vcpkg-2026.10.16`
+
+| | |
+|---|---|
+| Node.js | v26.15.1 (V8 14.6.202.34, `NODE_MODULE_VERSION` 147, napi 8, npm 11.21.3) |
+| vcpkg | 2026.10.16 (`9eec002df1cd109f8f104cd966a763daf9751489`), pinned |
+| port | `node` 26.15.1, `port-version` 0 |
+| verified by | the release pull request's CI, Debug and Matrix runs (links in the GitHub Release) |
+
+Moves the pinned tree from Node.js 26.15.0 to **26.15.1**, a patch on the v26 LTS line that keeps
+V8 14.6.202.34, `NODE_MODULE_VERSION` 147, napi 8 and npm 11.21.3 and moves two vendored copies.
+Every change went through a pull request.
+
+### Node.js 26.15.1
+
+- The tree moves to 26.15.1 (`versions.json` records the URL, SHA512, V8, module version, napi
+  and npm). All 25 node patches apply unchanged.
+- `ports/ada-url` is a new overlay at **4.1.1**, the amalgamation the tree ships (`ADA_VERSION
+  4.1.1`): the registry at this pin has 4.0.0, so the vcpkg port is behind the tree again after
+  #166 withdrew the 4.0.0 overlay. It carries the registry's `no-cpm.patch` plus a portability fix
+  (`0001-msvc-arm64-neon-vector-init.patch`) for the MSVC arm64 build.
+- `ports/hdr-histogram` moves to **0.12.1**; its pkg-config patch is rebased for 0.12.1's new
+  libatomic handling.
+
 ## 20261216 — Node.js 26.15.0, vcpkg 2026.10.16
 
 `20261216_node-26.15.0_vcpkg-2026.10.16`
