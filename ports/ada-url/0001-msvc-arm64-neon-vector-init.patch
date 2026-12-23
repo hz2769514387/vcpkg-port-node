@@ -1,0 +1,20 @@
+diff --git a/src/unicode_percent_encode.cpp b/src/unicode_percent_encode.cpp
+index ac98b17..d439dc3 100644
+--- a/src/unicode_percent_encode.cpp
++++ b/src/unicode_percent_encode.cpp
+@@ -191,8 +191,13 @@ ada_really_inline uint8x16_t neon_percent_hits(uint8x16_t word,
+ 
+ ada_really_inline uint32_t neon_percent_mask(uint8x16_t hits) noexcept {
+   const uint8x16_t cmp = vcgtq_u8(hits, vdupq_n_u8(0));
+-  const uint8x16_t bit = {1, 2, 4, 8, 16, 32, 64, 128,
+-                          1, 2, 4, 8, 16, 32, 64, 128};
++  // MSVC's arm64 <arm_neon.h> types uint8x16_t as a struct that rejects a 16-element brace
++  // initializer ("C2078: too many initializers"), which breaks the arm64 Windows build even
++  // though the same line compiles under clang. Load the identical 16 bytes from an array
++  // instead; the values and behaviour are unchanged, only the spelling of the constant is.
++  static const uint8_t bit_data[16] = {1, 2, 4, 8, 16, 32, 64, 128,
++                                       1, 2, 4, 8, 16, 32, 64, 128};
++  const uint8x16_t bit = vld1q_u8(bit_data);
+   const uint8x16_t masked = vandq_u8(cmp, bit);
+   return static_cast<uint32_t>(vaddv_u8(vget_low_u8(masked))) |
+          (static_cast<uint32_t>(vaddv_u8(vget_high_u8(masked))) << 8);
