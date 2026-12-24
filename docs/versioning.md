@@ -45,9 +45,9 @@ block below is copied from the root file and checked against it by `tools/check_
 ```json
 {
   "port": {
-    "version": "20261216",
-    "released": false,
-    "tagged_version": "26.15.0",
+    "version": "20261223",
+    "released": true,
+    "tagged_version": "26.15.1",
     "tagged_port_version": 0,
     "manifest_version": "26.15.1",
     "manifest_port_version": 0
